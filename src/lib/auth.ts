@@ -138,6 +138,13 @@ export async function loginWithPassword(email: string, password: string) {
   );
   if (!row) return { ok: false as const, error: "Credenciais inválidas" };
   if (row.status !== "active") return { ok: false as const, error: "Usuário inativo." };
+  const { isIntegrationOnlyUser } = await import("@/lib/integration-api/integration-only-user");
+  if (await isIntegrationOnlyUser(row.id)) {
+    return {
+      ok: false as const,
+      error: "Usuário de integração API: use o token Bearer, não login por senha."
+    };
+  }
   const valid = await bcrypt.compare(password, row.password_hash);
   if (!valid) return { ok: false as const, error: "Credenciais inválidas" };
   await run("UPDATE users SET last_access_at = @at WHERE id = @id", { at: nowIso(), id: row.id });

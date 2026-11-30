@@ -101,7 +101,14 @@ export type DashboardAnalyticsData = {
   meetings_scheduled: number;
   deals_converted: number;
   call_results: Array<{ result: string; count: number }>;
-  bdr_activity: Array<{ bdr_name: string; approaches: number; meetings: number; clients: number }>;
+  bdr_activity: Array<{
+    bdr_name: string;
+    dial_attempts: number;
+    approaches: number;
+    meetings: number;
+    approaches_pct_of_attempts: number | null;
+    meetings_pct_of_attempts: number | null;
+  }>;
 };
 
 export function DashboardAnalytics({ data }: { data: DashboardAnalyticsData }) {
@@ -115,7 +122,7 @@ export function DashboardAnalytics({ data }: { data: DashboardAnalyticsData }) {
     { label: "Tentados", value: attempted, pct: null as number | null },
     { label: "Conseguimos falar", value: reached, pct: pct(reached, attempted) },
     { label: "Reuniões", value: meetings, pct: pct(meetings, reached) },
-    { label: "Convertidos", value: converted, pct: pct(converted, meetings) }
+    { label: "Em fechamento", value: converted, pct: pct(converted, meetings) }
   ];
   const funnelMax = Math.max(attempted, 1);
 
@@ -211,7 +218,7 @@ export function DashboardAnalytics({ data }: { data: DashboardAnalyticsData }) {
         <div className="dash-panel-head">
           <div>
             <h2>Atividade por BDR</h2>
-            <p className="dash-panel-sub">Abordagens, reuniões e carteira</p>
+            <p className="dash-panel-sub">Tentativas, abordagens e reuniões no período</p>
           </div>
         </div>
         {data.bdr_activity.length === 0 ? (
@@ -224,18 +231,28 @@ export function DashboardAnalytics({ data }: { data: DashboardAnalyticsData }) {
               <thead>
                 <tr>
                   <th>BDR</th>
+                  <th>Tentativas</th>
                   <th>Abordagens</th>
                   <th>Reuniões</th>
-                  <th>Clientes</th>
                 </tr>
               </thead>
               <tbody>
                 {data.bdr_activity.map((row) => (
                   <tr key={row.bdr_name}>
                     <td>{row.bdr_name}</td>
-                    <td>{row.approaches}</td>
-                    <td>{row.meetings}</td>
-                    <td>{row.clients}</td>
+                    <td>{row.dial_attempts}</td>
+                    <td>
+                      {row.approaches}
+                      {row.approaches_pct_of_attempts != null ? (
+                        <span className="muted"> ({row.approaches_pct_of_attempts}%)</span>
+                      ) : null}
+                    </td>
+                    <td>
+                      {row.meetings}
+                      {row.meetings_pct_of_attempts != null ? (
+                        <span className="muted"> ({row.meetings_pct_of_attempts}%)</span>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>

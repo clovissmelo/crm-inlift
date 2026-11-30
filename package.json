@@ -13,7 +13,9 @@
     "test:places-api": "tsx scripts/places-api-new-errors.test.ts",
     "test:google-oauth": "tsx scripts/google-oauth-errors.test.ts",
     "test:attendance": "tsx scripts/test-attendance-behavior.ts",
-    "test:attendance:integration": "tsx scripts/test-attendance-integration.ts"
+    "test:attendance:integration": "tsx scripts/test-attendance-integration.ts",
+    "test:c3-api-smoke": "node scripts/c3-api-smoke.mjs",
+    "test:c3-api-pilot": "node scripts/c3-api-pilot-ligacao.mjs"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.2.2",

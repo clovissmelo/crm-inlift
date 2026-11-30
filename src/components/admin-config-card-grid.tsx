@@ -82,6 +82,22 @@ export const ADMIN_CONFIG_CARDS: AdminConfigCardItem[] = [
     description: "Perfis de uso da ferramenta e permissões do menu lateral.",
     logo: <LogoSettings />,
     iconClassName: "hub-card-icon--settings"
+  },
+  {
+    id: "interface",
+    href: "/admin/interface" as Route,
+    title: "Menu e telas",
+    description: "Ocultar agendamentos, aquecedor ou negócios convertidos sem desativar o backend.",
+    logo: <LogoSettings />,
+    iconClassName: "hub-card-icon--settings"
+  },
+  {
+    id: "integracao-api",
+    href: "/admin/integracao-api" as Route,
+    title: "Integração API (C3)",
+    description: "Usuários Consulta de API, tokens Bearer e link para documentação.",
+    logo: <LogoSettings />,
+    iconClassName: "hub-card-icon--settings"
   }
 ];
 

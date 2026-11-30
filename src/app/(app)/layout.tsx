@@ -4,6 +4,7 @@ import { resolveUserMenuAccess } from "@/lib/access-profiles";
 import { requireUser } from "@/lib/auth";
 import { formatSpDateTime } from "@/lib/datetime";
 import { getProspeccaoLeadsLastUpdatedAt } from "@/lib/prospeccao-meta";
+import { getGloballyHiddenMenuKeys } from "@/lib/ui-menu-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +15,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const prospeccaoLeadsUpdatedLabel = prospeccaoLeadsUpdatedAt
     ? formatSpDateTime(prospeccaoLeadsUpdatedAt)
     : null;
+  const hiddenMenuKeys = [...(await getGloballyHiddenMenuKeys())];
 
   return (
     <AppShell
       user={user}
       menuAccess={menuAccess}
+      hiddenMenuKeys={hiddenMenuKeys}
       prospeccaoLeadsUpdatedAt={prospeccaoLeadsUpdatedAt}
       prospeccaoLeadsUpdatedLabel={prospeccaoLeadsUpdatedLabel}
     >

@@ -1,5 +1,12 @@
+import { parseDashboardCallOriginFilter } from "@/lib/call-origin";
+import { buildDashboardFilters } from "@/lib/dashboard-filter-sql";
 import { all, get } from "@/lib/db";
-import { periodToRange, spCurrentWeekDayLabels, spDayEndUtcIso, spDayStartUtcIso, type DashboardPeriod } from "@/lib/datetime";
+import {
+  spCurrentWeekDayLabels,
+  spDayEndUtcIso,
+  spDayStartUtcIso,
+  type DashboardPeriod
+} from "@/lib/datetime";
 import { getOpportunityDashboardMetrics } from "@/lib/opportunity-pipeline";
 import type {
   DashboardProductBreakdownRow,
@@ -18,49 +25,6 @@ export type {
 function timestampIso(value: string | Date | null | undefined): string {
   if (value == null) return "";
   return typeof value === "string" ? value : new Date(value).toISOString();
-}
-
-function buildFilters(input: DashboardStatsFilters) {
-  const period = input.period ?? "7d";
-  const range = periodToRange(period);
-  const productId = input.product_id?.trim() || null;
-  const bdrUserId = input.bdr_user_id?.trim() || null;
-  const ownerUserId = input.owner_user_id?.trim() || null;
-  const leadQual = input.lead_qualification ?? null;
-
-  let clientFilter = "1=1";
-  let approachFilter = "1=1";
-  let meetingFilter = "1=1";
-  const params: Record<string, string | number> = {};
-
-  if (productId) {
-    clientFilter += " AND EXISTS (SELECT 1 FROM client_products cp WHERE cp.client_id = c.id AND cp.product_id = @productId)";
-    approachFilter += " AND a.product_id = @productId";
-    meetingFilter += " AND m.product_id = @productId";
-    params.productId = Number(productId);
-  }
-  if (bdrUserId) {
-    clientFilter += " AND c.bdr_user_id = @bdrUserId";
-    approachFilter += " AND a.user_id = @bdrUserId";
-    meetingFilter += " AND m.bdr_user_id = @bdrUserId";
-    params.bdrUserId = Number(bdrUserId);
-  }
-  if (leadQual) {
-    clientFilter += " AND c.lead_qualification = @leadQualification";
-    params.leadQualification = leadQual;
-  }
-  if (range.from) {
-    approachFilter += " AND a.occurred_at >= @from";
-    meetingFilter += " AND m.starts_at >= @from";
-    params.from = range.from;
-  }
-  if (range.to) {
-    approachFilter += " AND a.occurred_at <= @to";
-    meetingFilter += " AND m.starts_at <= @to";
-    params.to = range.to;
-  }
-
-  return { period, productId, bdrUserId, ownerUserId, clientFilter, approachFilter, meetingFilter, params };
 }
 
 /** Evita estourar o pool Postgres (serverless) com dezenas de queries simultâneas. */
@@ -213,8 +177,17 @@ async function loadWhatsAppReport(
 }
 
 export async function loadDashboardStats(input: DashboardStatsFilters = {}): Promise<DashboardStatsPayload> {
-  const { period, productId, bdrUserId, ownerUserId, clientFilter, approachFilter, meetingFilter, params } =
-    buildFilters(input);
+  const {
+    period,
+    productId,
+    bdrUserId,
+    ownerUserId,
+    clientFilter,
+    approachFilter,
+    meetingFilter,
+    dialAttemptFilter,
+    params
+  } = buildDashboardFilters(input);
 
   const todayStart = spDayStartUtcIso();
   const todayEnd = spDayEndUtcIso();
@@ -224,45 +197,52 @@ export async function loadDashboardStats(input: DashboardStatsFilters = {}): Pro
   const timelineParams = { ...params, useMonthBuckets: period === "all" ? 1 : 0 };
 
   const bdrActivitySql = `
-    WITH bdr_users AS (
-      SELECT u.id, u.name AS bdr_name
-      FROM users u
-      WHERE (
-        EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role = 'bdr')
-        OR EXISTS (SELECT 1 FROM approaches a2 WHERE a2.user_id = u.id)
-      )
-      ${bdrUserId ? "AND u.id = @bdrUserId" : ""}
+    WITH bdr_ids AS (
+      SELECT DISTINCT c.bdr_user_id AS id
+      FROM clients c
+      WHERE c.bdr_user_id IS NOT NULL
+      ${bdrUserId ? "AND c.bdr_user_id = @bdrUserId" : ""}
+    ),
+    dial_counts AS (
+      SELECT c.bdr_user_id AS user_id, COUNT(*)::text AS cnt
+      FROM phone_dial_attempts p
+      JOIN clients c ON c.id = p.client_id
+      WHERE ${dialAttemptFilter}
+        AND c.bdr_user_id IS NOT NULL
+      GROUP BY c.bdr_user_id
     ),
     approach_counts AS (
-      SELECT a.user_id, COUNT(*)::text AS cnt
+      SELECT c.bdr_user_id AS user_id, COUNT(*)::text AS cnt
       FROM approaches a
       JOIN clients c ON c.id = a.client_id
       WHERE ${approachFilter}
-      GROUP BY a.user_id
+        AND a.channel = 'call'
+        AND a.registration_status = 'final'
+        AND c.bdr_user_id IS NOT NULL
+      GROUP BY c.bdr_user_id
     ),
     meeting_counts AS (
       SELECT m.bdr_user_id AS user_id, COUNT(*)::text AS cnt
       FROM meetings m
       JOIN clients c ON c.id = m.client_id
       WHERE ${meetingFilter}
+        AND m.status IN ('scheduled', 'confirmed')
       GROUP BY m.bdr_user_id
-    ),
-    client_counts AS (
-      SELECT c.bdr_user_id AS user_id, COUNT(*)::text AS cnt
-      FROM clients c
-      WHERE c.bdr_user_id IS NOT NULL AND ${clientFilter}
-      GROUP BY c.bdr_user_id
     )
     SELECT
-      bu.bdr_name,
+      u.name AS bdr_name,
+      COALESCE(dc.cnt, '0') AS dial_attempts,
       COALESCE(ac.cnt, '0') AS approaches,
-      COALESCE(mc.cnt, '0') AS meetings,
-      COALESCE(cc.cnt, '0') AS clients
-    FROM bdr_users bu
-    LEFT JOIN approach_counts ac ON ac.user_id = bu.id
-    LEFT JOIN meeting_counts mc ON mc.user_id = bu.id
-    LEFT JOIN client_counts cc ON cc.user_id = bu.id
-    ORDER BY COALESCE(NULLIF(ac.cnt, '0')::int, 0) DESC, bu.bdr_name
+      COALESCE(mc.cnt, '0') AS meetings
+    FROM bdr_ids bi
+    JOIN users u ON u.id = bi.id
+    LEFT JOIN dial_counts dc ON dc.user_id = bi.id
+    LEFT JOIN approach_counts ac ON ac.user_id = bi.id
+    LEFT JOIN meeting_counts mc ON mc.user_id = bi.id
+    WHERE COALESCE(dc.cnt, '0') <> '0'
+       OR COALESCE(ac.cnt, '0') <> '0'
+       OR COALESCE(mc.cnt, '0') <> '0'
+    ORDER BY COALESCE(NULLIF(dc.cnt, '0')::int, 0) DESC, u.name
     LIMIT 12
   `;
 
@@ -415,7 +395,8 @@ export async function loadDashboardStats(input: DashboardStatsFilters = {}): Pro
       `,
         params
       ),
-    () => all<{ bdr_name: string; approaches: string; meetings: string; clients: string }>(bdrActivitySql, params),
+    () =>
+      all<{ bdr_name: string; dial_attempts: string; approaches: string; meetings: string }>(bdrActivitySql, params),
     () =>
       get<{ count: string }>(
         `SELECT COUNT(*)::text AS count FROM meetings m WHERE ${meetingFilter} AND m.status IN ('scheduled', 'confirmed')`,
@@ -697,12 +678,28 @@ export async function loadDashboardStats(input: DashboardStatsFilters = {}): Pro
     approaches_series,
     approaches_timeline,
     clients_reached: Number(clientsReachedRow?.count ?? 0),
-    bdr_activity: bdrActivity.map((row) => ({
-      bdr_name: row.bdr_name,
-      approaches: Number(row.approaches),
-      meetings: Number(row.meetings),
-      clients: Number(row.clients)
-    })),
+    bdr_activity: (
+      bdrActivity as unknown as Array<{
+        bdr_name: string;
+        dial_attempts: string;
+        approaches: string;
+        meetings: string;
+      }>
+    ).map((row) => {
+      const dialAttempts = Number(row.dial_attempts);
+      const approaches = Number(row.approaches);
+      const meetings = Number(row.meetings);
+      const attemptsBase = dialAttempts > 0 ? dialAttempts : null;
+      return {
+        bdr_name: row.bdr_name,
+        dial_attempts: dialAttempts,
+        approaches,
+        meetings,
+        approaches_pct_of_attempts:
+          attemptsBase != null ? Math.round((approaches / attemptsBase) * 1000) / 10 : null,
+        meetings_pct_of_attempts: attemptsBase != null ? Math.round((meetings / attemptsBase) * 1000) / 10 : null
+      };
+    }),
     meetings_scheduled: Number(meetingsScheduled?.count ?? 0),
     meetings_confirmed: Number(meetingsConfirmed?.count ?? 0),
     meetings_held: Number(meetingsHeld?.count ?? 0),
@@ -729,10 +726,11 @@ export function dashboardStatsFromSearchParams(searchParams: URLSearchParams): D
   const leadQual =
     leadQualParam === "cold" || leadQualParam === "warm" || leadQualParam === "hot" ? leadQualParam : null;
   return {
-    period: (searchParams.get("period") ?? "7d") as DashboardPeriod,
+    period: (searchParams.get("period") ?? "7d") as DashboardStatsFilters["period"],
     product_id: searchParams.get("product_id"),
     bdr_user_id: searchParams.get("bdr_user_id"),
     owner_user_id: searchParams.get("owner_user_id"),
-    lead_qualification: leadQual
+    lead_qualification: leadQual,
+    call_origin: parseDashboardCallOriginFilter(searchParams.get("call_origin"))
   };
 }

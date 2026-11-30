@@ -3,7 +3,7 @@
 import Image from "next/image";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { MainOverlayHostProvider } from "@/components/main-overlay-host";
 import { closeLeadGenOverlays } from "@/lib/lead-generation/lead-gen-overlay-control";
 import clsx from "clsx";
@@ -32,7 +32,6 @@ import {
 import { Api4comCallProvider } from "@/components/api4com-call-provider";
 import { Api4comTelephonyTopbarControl } from "@/components/api4com-telephony-topbar-control";
 import { UserMenu } from "@/components/user-menu";
-import { isAdmin } from "@/lib/admin";
 import {
   canAccessPath,
   MENU_DEFINITIONS,
@@ -73,7 +72,7 @@ const MENU_ICONS: Record<MenuKey, typeof LayoutDashboard> = {
   admin_hub: Shield
 };
 
-function buildNavSections(menuAccess: ResolvedMenuAccess): NavSection[] {
+function buildNavSections(menuAccess: ResolvedMenuAccess, hiddenMenuKeys?: Set<MenuKey>): NavSection[] {
   const allowed: Set<MenuKey> | "all" =
     menuAccess === "all" ? "all" : menuAccess;
 
@@ -82,6 +81,7 @@ function buildNavSections(menuAccess: ResolvedMenuAccess): NavSection[] {
     const items: NavItem[] = [];
     for (const def of MENU_DEFINITIONS) {
       if (def.section !== sectionKey) continue;
+      if (hiddenMenuKeys?.has(def.key)) continue;
       if (allowed !== "all" && !allowed.has(def.key)) continue;
       items.push({
         href: def.href as Route,
@@ -108,7 +108,9 @@ function isAdminHubPath(pathname: string) {
     pathname.startsWith("/admin/anp-variaveis") ||
     pathname.startsWith("/admin/fluxos-geracao") ||
     pathname.startsWith("/admin/importacao") ||
-    pathname.startsWith("/admin/perfis-acessos")
+    pathname.startsWith("/admin/perfis-acessos") ||
+    pathname.startsWith("/admin/interface") ||
+    pathname.startsWith("/admin/integracao-api")
   );
 }
 
@@ -137,12 +139,14 @@ function NavLinkItem({ item, pathname }: { item: NavItem; pathname: string }) {
 export function AppShell({
   user,
   menuAccess,
+  hiddenMenuKeys = [],
   prospeccaoLeadsUpdatedAt,
   prospeccaoLeadsUpdatedLabel,
   children
 }: {
   user: User;
   menuAccess: MenuKey[] | "all";
+  hiddenMenuKeys?: MenuKey[];
   prospeccaoLeadsUpdatedAt: string | null;
   prospeccaoLeadsUpdatedLabel: string | null;
   children: React.ReactNode;
@@ -155,9 +159,9 @@ export function AppShell({
     setOverlayHost(node);
   }, []);
   const crumbParts = pageCrumbSegments(pathname);
-  const userIsAdmin = isAdmin(user);
   const resolvedMenuAccess = parseMenuAccessFromClient(menuAccess);
-  const navSections = buildNavSections(resolvedMenuAccess);
+  const hiddenMenuKeySet = useMemo(() => new Set(hiddenMenuKeys), [hiddenMenuKeys]);
+  const navSections = buildNavSections(resolvedMenuAccess, hiddenMenuKeySet);
 
   useEffect(() => {
     setMobileNavOpen(false);

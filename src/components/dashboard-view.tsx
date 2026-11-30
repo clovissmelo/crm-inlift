@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DashboardStatsPayload } from "@/lib/dashboard-stats-types";
-import { ArrowUpRight, Calendar, Forward, Gem, Target, UserCheck } from "lucide-react";
+import { ArrowUpRight, Calendar, Forward, Target, UserCheck } from "lucide-react";
 import { FilterBar, FilterBarButton, FilterSelect } from "@/components/filter-bar";
 import { WhatsAppShareModal } from "@/components/whatsapp-share-modal";
 import { buildDashboardWhatsAppMessage } from "@/lib/dashboard-whatsapp-message";
@@ -60,6 +60,7 @@ export function DashboardView({
   const [bdrUserId, setBdrUserId] = useState("");
   const [period, setPeriod] = useState("7d");
   const [leadQualification, setLeadQualification] = useState("");
+  const [callOrigin, setCallOrigin] = useState("");
   const [stats, setStats] = useState<DashboardStatsPayload | null>(initialStats);
   const [loading, setLoading] = useState(!initialStats && !initialError);
   const [error, setError] = useState<string | null>(initialError);
@@ -73,6 +74,7 @@ export function DashboardView({
     if (productId) params.set("product_id", productId);
     if (bdrUserId) params.set("bdr_user_id", bdrUserId);
     if (leadQualification) params.set("lead_qualification", leadQualification);
+    if (callOrigin) params.set("call_origin", callOrigin);
     params.set("period", period);
     try {
       const res = await fetch(`/api/dashboard/stats?${params.toString()}`, { credentials: "same-origin" });
@@ -91,7 +93,7 @@ export function DashboardView({
       setError("Falha de rede ao carregar indicadores.");
     }
     setLoading(false);
-  }, [productId, bdrUserId, period, leadQualification]);
+  }, [productId, bdrUserId, period, leadQualification, callOrigin]);
 
   useEffect(() => {
     if (skipInitialFetch.current) {
@@ -168,6 +170,11 @@ export function DashboardView({
             </option>
           ))}
         </FilterSelect>
+        <FilterSelect label="Origem" value={callOrigin} onChange={(e) => setCallOrigin(e.target.value)}>
+          <option value="">Todos</option>
+          <option value="manual">Manual</option>
+          <option value="ia">IA</option>
+        </FilterSelect>
         <FilterBarButton
           className="dash-wa-share-btn"
           title="Enviar fechamento comercial no WhatsApp"
@@ -224,16 +231,6 @@ export function DashboardView({
               </div>
               <p className="dash-kpi-value dash-kpi-value-tone-orange">{stats.meetings_scheduled}</p>
               <p className="dash-kpi-foot">Agendadas · {periodNote}</p>
-            </div>
-            <div className="dash-kpi-card">
-              <div className="dash-kpi-card-head">
-                <p className="dash-kpi-title">Negócios convertidos</p>
-                <span className="dash-kpi-icon" style={{ color: "#2ecc71" }}>
-                  <Gem size={16} aria-hidden />
-                </span>
-              </div>
-              <p className="dash-kpi-value dash-kpi-value-tone-green">{stats.deals_converted}</p>
-              <p className="dash-kpi-foot">Fechados · {periodNote}</p>
             </div>
           </div>
 

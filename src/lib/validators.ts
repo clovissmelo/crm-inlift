@@ -172,6 +172,7 @@ export const approachCreateSchema = z.object({
   contacted_person_notes: z.string().trim().optional().nullable(),
   linked_contact_id: z.number().int().positive().optional().nullable(),
   registration_status: z.enum(["draft", "final"]).optional(),
+  call_origin: z.enum(["manual", "ia"]).optional(),
   next_action: z.discriminatedUnion("type", [
     z.object({ type: z.literal("none") }),
     z.object({

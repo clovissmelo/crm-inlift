@@ -1,12 +1,6 @@
 import type { DashboardPeriod } from "@/lib/datetime";
 
-export type DashboardStatsFilters = {
-  period?: DashboardPeriod;
-  product_id?: string | null;
-  bdr_user_id?: string | null;
-  owner_user_id?: string | null;
-  lead_qualification?: "cold" | "warm" | "hot" | null;
-};
+export type { DashboardStatsFilters } from "@/lib/dashboard-filter-sql";
 
 export type DashboardProductBreakdownRow = {
   product_id: number;
@@ -51,7 +45,14 @@ export type DashboardStatsPayload = {
     series: Array<{ channel: string; values: number[] }>;
   };
   clients_reached: number;
-  bdr_activity: Array<{ bdr_name: string; approaches: number; meetings: number; clients: number }>;
+  bdr_activity: Array<{
+    bdr_name: string;
+    dial_attempts: number;
+    approaches: number;
+    meetings: number;
+    approaches_pct_of_attempts: number | null;
+    meetings_pct_of_attempts: number | null;
+  }>;
   meetings_scheduled: number;
   meetings_confirmed: number;
   meetings_held: number;

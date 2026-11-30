@@ -1726,6 +1726,24 @@ table.data-table td.prospeccao-col-phone-count__value {
   width: min(19.5rem, calc(100vw - 2rem));
 }
 
+.api4com-telephony-topbar-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.api4com-credit-balance-hint {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.api4com-credit-balance-hint--toolbar {
+  margin-right: 0.15rem;
+}
+
 .api4com-telephony-topbar-btn {
   position: relative;
   display: inline-flex;
@@ -4513,12 +4531,15 @@ table.data-table tbody tr.is-selected {
 .kanban-terminal__row {
   display: flex;
   gap: 10px;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .kanban-drop-zone {
-  flex: 1 1 0;
-  min-width: 0;
+  width: 232px;
+  min-width: 232px;
+  max-width: 232px;
+  flex: 0 0 232px;
   min-height: 64px;
   border: 2px dashed var(--border);
   border-radius: 8px;

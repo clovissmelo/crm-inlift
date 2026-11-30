@@ -9,6 +9,7 @@ export type ApproachRegistrationInput = {
   contact_outcome_type_id?: number | null;
   result_type_id: number;
   api4com_call_row_id?: number | null;
+  call_technical_result_type_id?: number | null;
   contacted_person_name?: string | null;
   contacted_person_job_title?: string | null;
   linked_contact_id?: number | null;
@@ -17,7 +18,7 @@ export type ApproachRegistrationInput = {
 export async function validateThreeLayerApproach(input: ApproachRegistrationInput): Promise<string | null> {
   if (input.channel !== "call") return null;
   if (input.registration_status === "draft") return null;
-  if (!input.api4com_call_row_id) return null;
+  if (!input.api4com_call_row_id && !input.call_technical_result_type_id) return null;
 
   let technicalSlug: string | null = null;
   let technicalTypeId: number | null = null;
@@ -33,6 +34,11 @@ export async function validateThreeLayerApproach(input: ApproachRegistrationInpu
       const t = await getTechnicalResultTypeById(call.technical_result_type_id);
       technicalSlug = t?.slug ?? null;
     }
+  } else if (input.call_technical_result_type_id) {
+    technicalTypeId = input.call_technical_result_type_id;
+    const t = await getTechnicalResultTypeById(input.call_technical_result_type_id);
+    technicalSlug = t?.slug ?? null;
+    if (t?.answered) answeredAt = new Date().toISOString();
   }
 
   let needsContact = requiresContactSelection(technicalSlug);

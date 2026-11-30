@@ -15,6 +15,7 @@ import { LeadQualificationBadge } from "@/components/lead-qualification-picker";
 import { FunilProspeccaoColumnSummary } from "@/components/funil-prospeccao-column-summary";
 import { PageIntro } from "@/components/page-intro";
 import { isProspeccaoPipelineStage } from "@/lib/pipeline-stage-prospeccao";
+import { pipelineTerminalDisplayName } from "@/lib/pipeline-terminal-labels";
 import type { ProspeccaoPriorityCountRow } from "@/lib/prospeccao-query";
 import type { LeadQualification } from "@/lib/lead-qualification";
 import type { Product, User } from "@/lib/types";
@@ -152,7 +153,11 @@ export function FunilKanbanView({
       return;
     }
     const data = (await res.json()) as { stages: Stage[]; cards: Card[] };
-    setStages(data.stages.filter((s) => s.kind === "in_progress"));
+    setStages(
+      data.stages.filter(
+        (s) => s.kind === "in_progress" && s.name.trim().toLowerCase() !== "fechamento"
+      )
+    );
     setCards(data.cards);
     setLoading(false);
   }, [filters]);
@@ -637,7 +642,7 @@ function WonLostColumns({ onDrop }: { onDrop: (card: Card, stageId: number, kind
               onDrop(JSON.parse(raw) as Card, s.id, s.kind);
             }}
           >
-            {s.name}
+            {pipelineTerminalDisplayName(s.kind as "won" | "lost" | "in_progress", s.name)}
           </div>
         ))}
       </div>

@@ -162,7 +162,8 @@ export async function POST(request: Request) {
       contacted_person_job_title: data.contacted_person_job_title,
       contacted_person_notes: data.contacted_person_notes,
       linked_contact_id: data.linked_contact_id,
-      registration_status: registrationStatus
+      registration_status: registrationStatus,
+      call_origin: "manual"
     });
 
     if (data.follow_up_id) {

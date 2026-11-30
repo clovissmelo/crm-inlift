@@ -113,15 +113,21 @@ export async function recordDialAttemptFromApproach(input: {
 
   const bucket = policy.kind ?? "unknown";
 
+  const approachOrigin = await get<{ call_origin: string }>(
+    "SELECT call_origin FROM approaches WHERE id = @id",
+    { id: input.approachId }
+  );
+  const callOrigin = approachOrigin?.call_origin === "ia" ? "ia" : "manual";
+
   await run(
     `
       INSERT INTO phone_dial_attempts (
         client_phone_id, client_id, user_id, api4com_call_id, approach_id, product_id,
         attempt_bucket, occurrence_kind, consumes_cycle, technical_slug, commercial_slug,
-        result_registration_association_id, created_at
+        result_registration_association_id, call_origin, created_at
       ) VALUES (
         @phoneId, @clientId, @userId, @callId, @approachId, @productId,
-        @bucket, @kind, @consumes, @tech, @commercial, @assocId, @now
+        @bucket, @kind, @consumes, @tech, @commercial, @assocId, @callOrigin, @now
       )
     `,
     {
@@ -137,6 +143,7 @@ export async function recordDialAttemptFromApproach(input: {
       tech: technicalSlug,
       commercial: commercial?.slug ?? null,
       assocId: policy.associationId,
+      callOrigin,
       now: nowIso()
     }
   );

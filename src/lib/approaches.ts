@@ -1,5 +1,6 @@
 import { callTelephonyWasAnswered } from "@/lib/api4com/call-registration";
 import { getContactOutcomeTypeById } from "@/lib/classifications/contact-commercial";
+import type { CallOrigin } from "@/lib/call-origin";
 import { get, nowIso, run } from "@/lib/db";
 
 export type ApproachChannel = "call" | "whatsapp" | "email";
@@ -41,10 +42,12 @@ export async function createApproach(input: {
   contacted_person_notes?: string | null;
   linked_contact_id?: number | null;
   registration_status?: "draft" | "final";
+  call_origin?: CallOrigin;
 }) {
   const occurredAt = input.occurred_at ?? nowIso();
   const recordedAt = nowIso();
   const registrationStatus = input.registration_status ?? "final";
+  const callOrigin: CallOrigin = input.call_origin ?? "manual";
 
   const approachResult = await run(
     `
@@ -54,14 +57,14 @@ export async function createApproach(input: {
         api4com_call_row_id, contact_outcome_type_id, contact_outcome_name_snapshot,
         commercial_result_name_snapshot, technical_result_name_snapshot,
         contacted_person_name, contacted_person_job_title, contacted_person_notes,
-        linked_contact_id, registration_status, created_at
+        linked_contact_id, registration_status, call_origin, created_at
       ) VALUES (
         @clientId, @contactId, @productId, @userId, @channel, @notes,
         @occurredAt, @recordedAt, @resultTypeId, @externalCallId, @spokeWithDecisionMaker,
         @api4comCallRowId, @contactOutcomeTypeId, @contactOutcomeSnapshot,
         @commercialSnapshot, @technicalSnapshot,
         @contactedPersonName, @contactedPersonJobTitle, @contactedPersonNotes,
-        @linkedContactId, @registrationStatus, @createdAt
+        @linkedContactId, @registrationStatus, @callOrigin, @createdAt
       )
     `,
     {
@@ -86,6 +89,7 @@ export async function createApproach(input: {
       contactedPersonNotes: input.contacted_person_notes ?? null,
       linkedContactId: input.linked_contact_id ?? null,
       registrationStatus,
+      callOrigin,
       createdAt: recordedAt
     }
   );
@@ -98,11 +102,19 @@ export async function createApproach(input: {
   return approachId;
 }
 
+/** Registro de abordagem originado na integração C3 (fase E). */
+export async function createIaApproach(
+  input: Omit<Parameters<typeof createApproach>[0], "call_origin">
+) {
+  return createApproach({ ...input, call_origin: "ia" });
+}
+
 /** Ligação atendida ou contato na ligação diferente de “ninguém” → marca telefone verificado. */
 export async function shouldMarkPhoneVerifiedForApproach(input: {
   contact_id?: number | null;
   contact_outcome_type_id?: number | null;
   api4com_call_row_id?: number | null;
+  call_technical_result_type_id?: number | null;
 }): Promise<boolean> {
   if (!input.contact_id) return false;
 
@@ -134,6 +146,17 @@ export async function shouldMarkPhoneVerifiedForApproach(input: {
         duration_seconds: call.duration_seconds
       });
     }
+  }
+
+  if (input.call_technical_result_type_id) {
+    const t = await get<{ slug: string; answered: boolean }>(
+      "SELECT slug, answered FROM call_technical_result_types WHERE id = @id",
+      { id: input.call_technical_result_type_id }
+    );
+    if (t?.answered || t?.slug === "answered") {
+      return contactSlug != null && contactSlug !== "nenhum_contato";
+    }
+    return false;
   }
 
   return contactSlug != null && contactSlug !== "nenhum_contato";

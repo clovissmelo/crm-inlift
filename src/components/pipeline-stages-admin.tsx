@@ -36,7 +36,7 @@ type StageForm = {
 
 const KIND_LABEL: Record<PipelineStageKind, string> = {
   in_progress: "Em andamento (coluna do funil)",
-  won: "Convertido (zona de fechamento)",
+  won: "Em fechamento (zona terminal)",
   lost: "Perdido (zona de fechamento)"
 };
 
