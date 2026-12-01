@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   };
 
   if (!body.product_id || !Number.isFinite(body.product_id)) {
-    return Response.json({ error: "Selecione o produto da fila C3." }, { status: 400 });
+    return Response.json({ error: "Selecione o produto da fila 3C." }, { status: 400 });
   }
 
   let clientIds = body.client_ids ?? [];
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     return Response.json({
       ...result,
       product_id: body.product_id,
-      c3_bdr_name: c3Bdr?.name ?? "BDR IA (C3)"
+      c3_bdr_name: c3Bdr?.name ?? "BDR IA (3C)"
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Falha ao enviar para BDR IA";

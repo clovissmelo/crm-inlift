@@ -97,11 +97,11 @@ Os agendamentos funcionam **localmente** sem Google. Para criar eventos no calen
 
 Tokens ficam armazenados criptografados na tabela `google_calendar_connection`. Falhas de sync não apagam o agendamento local; é possível tentar sincronizar novamente na tela de Agendamentos.
 
-## Integração C3 (API)
+## Integração 3C (API)
 
 1. Migrações `058_approach_call_origin.sql` e `059_integration_api_c3.sql` (`npm run migrate`).
-2. **Admin → Integração API (C3):** crie usuário com perfil *Consulta de API* e copie o token (exibido uma vez).
-3. Documentação: `/docs` · OpenAPI: `/api/v1/integrations/c3/openapi`.
+2. **Admin → Integração API (3C):** crie usuário com perfil *Consulta de API* e copie o token (exibido uma vez).
+3. Documentação: `/docs` · OpenAPI: `/api/v1/integrations/3c/openapi` (alias legado `/c3/`).
 4. Teste: `C3_API_TOKEN=... C3_BASE_URL=https://seu-dominio node scripts/c3-api-smoke.mjs`.
 5. Opcional: subdomínio `api.` apontando para o mesmo deploy na Vercel (mesmos caminhos `/api/v1/...` e `/docs`).
 

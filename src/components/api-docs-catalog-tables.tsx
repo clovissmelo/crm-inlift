@@ -59,7 +59,7 @@ export function ApiDocsCatalogTables(props: {
       <h2>Catálogos vigentes no CRM</h2>
       <p className="muted">
         Valores ativos no banco no momento do carregamento desta página. A integração também pode chamar{" "}
-        <code>GET /api/v1/integrations/c3/catalogos</code> (com token).
+        <code>GET /api/v1/integrations/3c/catalogos</code> (com token).
       </p>
       <div className="api-docs-catalog-grid">
         <OptionsTable title="Resultado técnico (call_technical_result_type_id)" options={props.technical} />

@@ -63,7 +63,7 @@ export function AdminIntegrationApiPanel() {
       setError(data.error ?? "Não foi possível salvar a BDR IA.");
       return;
     }
-    setMessage("BDR IA (fila C3) atualizada.");
+    setMessage("BDR IA (fila 3C) atualizada.");
     void loadC3Bdr();
   }
 
@@ -121,7 +121,7 @@ export function AdminIntegrationApiPanel() {
 
   return (
     <div>
-      <h1 className="page-title">Integração API (C3)</h1>
+      <h1 className="page-title">Integração API (3C)</h1>
       <PageIntro>
         Cria usuários com perfil <strong>Consulta de API</strong> e token Bearer. Documentação pública em{" "}
         <a href="/docs">/docs</a>.
@@ -137,7 +137,7 @@ export function AdminIntegrationApiPanel() {
       ) : null}
 
       <section className="panel" style={{ padding: "1rem", marginBottom: "1.25rem" }}>
-        <h2 style={{ marginTop: 0 }}>BDR IA (fila C3)</h2>
+        <h2 style={{ marginTop: 0 }}>BDR IA (fila 3C)</h2>
         <p className="muted" style={{ marginTop: 0 }}>
           Usuário BDR responsável pelos leads enviados em <strong>Organizar leads → Enviar para BDR IA</strong>. Use uma
           BDR real (perfil BDR) para métricas; o token da API é independente.
@@ -173,7 +173,7 @@ export function AdminIntegrationApiPanel() {
               className="input"
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="Ex.: C3 Produção"
+              placeholder="Ex.: 3C Produção"
             />
           </label>
           <label className="label">

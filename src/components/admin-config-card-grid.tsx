@@ -94,7 +94,7 @@ export const ADMIN_CONFIG_CARDS: AdminConfigCardItem[] = [
   {
     id: "integracao-api",
     href: "/admin/integracao-api" as Route,
-    title: "Integração API (C3)",
+    title: "Integração API (3C)",
     description: "Usuários Consulta de API, tokens Bearer e link para documentação.",
     logo: <LogoSettings />,
     iconClassName: "hub-card-icon--settings"

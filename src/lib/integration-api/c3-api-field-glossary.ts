@@ -1,4 +1,4 @@
-/** Textos de ajuda (PT) para a documentação pública C3 — manter alinhado ao schema em c3-schema.ts. */
+/** Textos de ajuda (PT) para a documentação pública 3C — manter alinhado ao schema em c3-schema.ts. */
 
 export type ApiDocField = {
   name: string;
@@ -11,7 +11,7 @@ export const C3_LIGACAO_FIELDS: ApiDocField[] = [
   {
     name: "external_call_id",
     required: true,
-    tip: "Identificador único da ligação no C3. Repetir o mesmo valor retorna HTTP 409 (idempotência)."
+    tip: "Identificador único da ligação na 3C. Repetir o mesmo valor retorna HTTP 409 (idempotência)."
   },
   {
     name: "client_id",

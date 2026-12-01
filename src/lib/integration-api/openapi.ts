@@ -1,11 +1,13 @@
-const API_PREFIX = "/api/v1/integrations/c3";
+import { INTEGRATION_3C_API_PREFIX } from "@/lib/integration-api/integration-3c-api-path";
 
-export function buildC3OpenApiDocument(baseUrl: string) {
+const API_PREFIX = INTEGRATION_3C_API_PREFIX;
+
+export function build3cOpenApiDocument(baseUrl: string) {
   const server = baseUrl.replace(/\/$/, "");
   return {
     openapi: "3.0.3",
     info: {
-      title: "CRM Inlift — Integração C3",
+      title: "CRM Inlift — Integração 3C",
       version: "1.0.0",
       description: "API de leitura da fila de prospecção e registro de ligações IA."
     },
@@ -53,7 +55,7 @@ export function buildC3OpenApiDocument(baseUrl: string) {
       },
       [`${API_PREFIX}/ligacoes`]: {
         post: {
-          summary: "Registra ligação C3 (origem IA)",
+          summary: "Registra ligação 3C (origem IA)",
           requestBody: {
             required: true,
             content: {
@@ -92,6 +94,9 @@ export function buildC3OpenApiDocument(baseUrl: string) {
     }
   };
 }
+
+/** @deprecated use build3cOpenApiDocument */
+export const buildC3OpenApiDocument = build3cOpenApiDocument;
 
 export function publicApiBaseUrl(): string {
   const fromEnv = process.env.NEXT_PUBLIC_APP_URL?.trim();

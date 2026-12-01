@@ -1,10 +1,10 @@
-import { buildC3OpenApiDocument, publicApiBaseUrl } from "@/lib/integration-api/openapi";
+import { build3cOpenApiDocument, publicApiBaseUrl } from "@/lib/integration-api/openapi";
 
 export const dynamic = "force-dynamic";
 
 /** OpenAPI 3 — público (sem token). */
 export async function GET() {
-  const doc = buildC3OpenApiDocument(publicApiBaseUrl());
+  const doc = build3cOpenApiDocument(publicApiBaseUrl());
   return Response.json(doc, {
     headers: {
       "Cache-Control": "public, max-age=300"

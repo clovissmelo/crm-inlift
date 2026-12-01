@@ -3,7 +3,7 @@
 import { CadastroModal, CadastroPageHeader, CadastroRowActions, requestCadastroDelete } from "@/components/cadastro-ui";
 import type { AdministrativeRoleDefinition } from "@/lib/access-administrative";
 import type { MenuDefinition, MenuKey } from "@/lib/access-menu";
-import { ALL_MENU_KEYS, MENU_SECTION_LABELS, MENU_SECTION_ORDER } from "@/lib/access-menu";
+import { MENU_SECTION_LABELS, MENU_SECTION_ORDER } from "@/lib/access-menu";
 import type { UserRole } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -75,9 +75,7 @@ export function AccessProfilesAdmin() {
     void load();
   }, [load]);
 
-  const adminMenuLocked = form.administrative_roles.includes("admin");
-  const allMenuKeys = useMemo(() => menuCatalog.map((m) => m.key), [menuCatalog]);
-  const displayMenuKeys = adminMenuLocked ? allMenuKeys.length > 0 ? allMenuKeys : ALL_MENU_KEYS : form.menu_keys;
+  const displayMenuKeys = form.menu_keys;
 
   const menuBySection = useMemo(() => {
     const map = new Map<string, MenuDefinition[]>();
@@ -120,7 +118,6 @@ export function AccessProfilesAdmin() {
   }
 
   function toggleMenuKey(key: MenuKey) {
-    if (adminMenuLocked) return;
     setForm((f) => {
       const set = new Set(f.menu_keys);
       if (set.has(key)) set.delete(key);
@@ -143,7 +140,6 @@ export function AccessProfilesAdmin() {
   }
 
   function toggleSection(section: string) {
-    if (adminMenuLocked) return;
     const keys = sectionKeys(section);
     const state = sectionState(section);
     setForm((f) => {
@@ -161,12 +157,9 @@ export function AccessProfilesAdmin() {
     setForm((f) => {
       const set = new Set(f.administrative_roles);
       if (role === "admin") {
-        if (set.has("admin")) {
-          set.delete("admin");
-          return { ...f, administrative_roles: [...set] };
-        }
-        const keys = allMenuKeys.length > 0 ? allMenuKeys : [...ALL_MENU_KEYS];
-        return { ...f, administrative_roles: [...set, "admin"], menu_keys: keys };
+        if (set.has("admin")) set.delete("admin");
+        else set.add("admin");
+        return { ...f, administrative_roles: [...set] };
       }
       if (set.has(role)) set.delete(role);
       else set.add(role);
@@ -183,17 +176,12 @@ export function AccessProfilesAdmin() {
     setSaving(true);
     setError(null);
     setMessage(null);
-    const menu_keys = adminMenuLocked
-      ? allMenuKeys.length > 0
-        ? allMenuKeys
-        : [...ALL_MENU_KEYS]
-      : form.menu_keys;
     const payload = {
       name: form.name.trim(),
       description: form.description.trim(),
       access_rank: form.access_rank,
       active: form.active,
-      menu_keys,
+      menu_keys: form.menu_keys,
       administrative_roles: form.administrative_roles
     };
     const res = await fetch("/api/admin/access-profiles", {
@@ -374,9 +362,9 @@ export function AccessProfilesAdmin() {
             <div className="field" style={{ marginTop: "0.75rem" }} role="tabpanel">
               <span className="label">Menu lateral</span>
               <p className="muted" style={{ fontSize: "0.8125rem", marginTop: 0 }}>
-                {adminMenuLocked
-                  ? "Perfil Administrador: todos os itens do menu estão liberados."
-                  : "Mesma estrutura da barra lateral. Marque a seção inteira ou item a item."}
+                Mesma estrutura da barra lateral. Marque a seção inteira ou item a item. O papel{" "}
+                <strong>Administrador</strong> mantém permissões do sistema; o menu segue o que você marcar aqui (itens
+                ocultos globalmente em Admin → Interface continuam fora para todos).
               </p>
               {MENU_SECTION_ORDER.map((section) => {
                 const items = menuBySection.get(section) ?? [];
@@ -392,7 +380,7 @@ export function AccessProfilesAdmin() {
                         ref={(el) => {
                           if (el) el.indeterminate = state === "some";
                         }}
-                        disabled={saving || adminMenuLocked}
+                        disabled={saving}
                         onChange={() => toggleSection(section)}
                       />
                       <span className="access-profile-menu-section-title">{sectionLabel}</span>
@@ -406,7 +394,7 @@ export function AccessProfilesAdmin() {
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                disabled={saving || adminMenuLocked}
+                                disabled={saving}
                                 onChange={() => toggleMenuKey(item.key)}
                               />
                               <span>{item.label}</span>

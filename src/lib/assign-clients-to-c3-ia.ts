@@ -13,7 +13,7 @@ export async function assignClientsToC3Ia(input: {
 }): Promise<{ updated: number; skipped: Array<{ id: number; reason: string }> }> {
   const c3BdrId = await getConfiguredC3BdrUserId();
   if (!c3BdrId) {
-    throw new Error("Configure a BDR IA em Admin → Integração API (C3).");
+    throw new Error("Configure a BDR IA em Admin → Integração API (3C).");
   }
 
   const product = await get<{ id: number; name: string }>("SELECT id, name FROM products WHERE id = @id", {

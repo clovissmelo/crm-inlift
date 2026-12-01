@@ -1,5 +1,5 @@
 /**
- * Smoke test da API C3. Uso:
+ * Smoke test da API 3C. Uso:
  *   set C3_API_TOKEN=...
  *   set C3_BASE_URL=https://crm-inlift.vercel.app
  *   node scripts/c3-api-smoke.mjs
@@ -35,11 +35,11 @@ async function req(path, init = {}) {
 
 async function main() {
   const steps = [
-    ["GET /status", () => req("/api/v1/integrations/c3/status")],
-    ["GET /catalogos", () => req("/api/v1/integrations/c3/catalogos")],
+    ["GET /status", () => req("/api/v1/integrations/3c/status")],
+    ["GET /catalogos", () => req("/api/v1/integrations/3c/catalogos")],
     [
       "GET /fila-prospeccao",
-      () => req(`/api/v1/integrations/c3/fila-prospeccao?product_id=${productId}&limit=3`)
+      () => req(`/api/v1/integrations/3c/fila-prospeccao?product_id=${productId}&limit=3`)
     ]
   ];
 

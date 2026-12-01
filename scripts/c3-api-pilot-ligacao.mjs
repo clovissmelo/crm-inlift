@@ -1,5 +1,5 @@
 /**
- * Piloto C3 — monta payload de POST /ligacoes a partir do catálogo + 1º lead da fila.
+ * Piloto 3C — monta payload de POST /ligacoes a partir do catálogo + 1º lead da fila.
  *
  *   set C3_API_TOKEN=...
  *   set C3_BASE_URL=https://crm-inlift.vercel.app
@@ -52,15 +52,15 @@ function pickSemContatoAssociation(catalog) {
 }
 
 async function main() {
-  const catalog = await get("/api/v1/integrations/c3/catalogos");
-  const queue = await get(`/api/v1/integrations/c3/fila-prospeccao?product_id=${productId}&limit=1`);
+  const catalog = await get("/api/v1/integrations/3c/catalogos");
+  const queue = await get(`/api/v1/integrations/3c/fila-prospeccao?product_id=${productId}&limit=1`);
   const lead = queue.items?.[0];
   if (!lead) {
     console.error("Fila vazia para product_id=" + productId);
     process.exit(1);
   }
 
-  const ctx = await get(`/api/v1/integrations/c3/clientes/${lead.id}/contexto-discagem`);
+  const ctx = await get(`/api/v1/integrations/3c/clientes/${lead.id}/contexto-discagem`);
   const phone = ctx.suggested ?? ctx.phones?.find((p) => p.eligible_now) ?? ctx.phones?.[0];
 
   const { tech, contact, commercial } = pickSemContatoAssociation(catalog);

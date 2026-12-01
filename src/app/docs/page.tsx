@@ -7,16 +7,17 @@ import {
   buildC3LigacaoFields,
   buildC3NextActionFields
 } from "@/lib/integration-api/c3-docs-fields";
+import { INTEGRATION_3C_API_PREFIX } from "@/lib/integration-api/integration-3c-api-path";
 import { loadC3DocsReference } from "@/lib/integration-api/load-c3-docs-reference";
 
 export const metadata: Metadata = {
   title: "API de integração — CRM Inlift",
-  description: "Documentação da API C3 (português)"
+  description: "Documentação da API 3C (português)"
 };
 
 export const dynamic = "force-dynamic";
 
-const BASE = "/api/v1/integrations/c3";
+const BASE = INTEGRATION_3C_API_PREFIX;
 
 export default async function ApiDocsPage() {
   const ref = await loadC3DocsReference();
@@ -27,7 +28,7 @@ export default async function ApiDocsPage() {
   return (
     <main className="api-docs">
       <header className="api-docs-header">
-        <h1>API de integração C3</h1>
+        <h1>API de integração 3C</h1>
         <p className="muted">
           CRM Inlift · versão 1 · idioma português. Consumo via HTTPS com token Bearer gerado no Admin.
         </p>
@@ -43,7 +44,7 @@ export default async function ApiDocsPage() {
       <section>
         <h2>Referência OpenAPI</h2>
         <p>
-          <a href="/api/v1/integrations/c3/openapi">/api/v1/integrations/c3/openapi</a> (JSON, sem autenticação)
+          <a href={`${BASE}/openapi`}>{`${BASE}/openapi`}</a> (JSON, sem autenticação; rota antiga <code>/c3/</code> redireciona)
         </p>
       </section>
 
@@ -56,7 +57,7 @@ export default async function ApiDocsPage() {
         <h2>Autenticação</h2>
         <p>
           Todas as requisições exigem cabeçalho <code>Authorization: Bearer &lt;token&gt;</code>. O token é criado em{" "}
-          <strong>Admin → Integração API (C3)</strong>. Tokens revogados retornam HTTP 401.
+          <strong>Admin → Integração API (3C)</strong>. Tokens revogados retornam HTTP 401.
         </p>
       </section>
 
@@ -83,8 +84,8 @@ export default async function ApiDocsPage() {
         <h3 className="api-docs-sub">Parâmetros de query</h3>
         <ApiDocsFieldList fields={filaFields} />
         <p className="muted">
-          Leads enviados pela tela <strong>Organizar leads → Enviar para BDR IA (C3)</strong> ficam na fila do produto
-          escolhido, com <code>bdr_user_id</code> da BDR IA configurada no Admin. A C3 pode filtrar só esses leads com{" "}
+          Leads enviados pela tela <strong>Organizar leads → Enviar para BDR IA (3C)</strong> ficam na fila do produto
+          escolhido, com <code>bdr_user_id</code> da BDR IA configurada no Admin. A 3C pode filtrar só esses leads com{" "}
           <code>bdr_user_id</code> na query.
         </p>
       </section>
@@ -127,7 +128,7 @@ export default async function ApiDocsPage() {
           <li>
             <code>GET /clientes/{`{id}`}/contexto-discagem?product_id=…</code>
           </li>
-          <li>Discar fora do CRM (C3)</li>
+          <li>Discar fora do CRM (3C)</li>
           <li>
             <code>POST /ligacoes</code> com classificação completa
           </li>

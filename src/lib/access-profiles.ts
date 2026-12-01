@@ -203,8 +203,7 @@ function normalizeProfileGrants(input: {
   administrative_roles?: UserRole[];
 }): { menu_keys: MenuKey[]; administrative_roles: UserRole[] } {
   const administrative_roles = validateAdministrativeRoles(input.administrative_roles ?? []);
-  const menu_keys =
-    administrative_roles.includes("admin") ? [...ALL_MENU_KEYS] : (input.menu_keys ?? []).filter(isMenuKey);
+  const menu_keys = (input.menu_keys ?? []).filter(isMenuKey);
   return { menu_keys, administrative_roles };
 }
 
@@ -328,7 +327,6 @@ export async function resolveAdministrativeRolesFromProfileIds(profileIds: numbe
 }
 
 export async function resolveUserMenuAccess(userId: number): Promise<ResolvedMenuAccess> {
-  if (await userHasFullMenuAccess(userId)) return "all";
   const assigned = await loadUserAssignedProfiles(userId);
   return resolveMenuKeysFromProfiles(assigned);
 }

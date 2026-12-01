@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   return Response.json({
     ok: true,
     api_version: "v1",
-    integration: "c3",
+    integration: "3c",
     user: { id: user.id, name: user.name, email: user.email }
   });
 }
