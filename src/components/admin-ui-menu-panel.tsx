@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { PageIntro } from "@/components/page-intro";
-import { UI_MENU_FEATURE_LABELS, UI_MENU_SETTINGS } from "@/lib/ui-menu-visibility";
+import { UI_MENU_FEATURE_LABELS, UI_MENU_SETTINGS } from "@/lib/ui-menu-visibility-shared";
 
 type FeatureKey = keyof typeof UI_MENU_SETTINGS;
 
