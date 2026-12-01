@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import { useCallback, useEffect, useState } from "react";
 import { useApi4comSession } from "@/components/api4com-call-provider";
-import { formatApi4comCreditBalanceDisplay } from "@/lib/api4com/credit-balance";
+import { formatApi4comCreditBalanceDisplay } from "@/lib/api4com/credit-balance-format";
 
 const REFRESH_MS = 5 * 60 * 1000;
 

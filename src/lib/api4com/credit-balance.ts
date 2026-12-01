@@ -30,13 +30,3 @@ export async function fetchApi4comCreditBalance(apiToken: string): Promise<Api4c
   const message = data.message != null ? String(data.message).trim() : null;
   return { ok: Boolean(balance), balance, message };
 }
-
-export function formatApi4comCreditBalanceDisplay(balance: string): string {
-  const normalized = balance.replace(/\s/g, "").replace(",", ".");
-  const n = Number(normalized);
-  if (Number.isFinite(n)) {
-    return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-  }
-  if (balance.includes("R$")) return balance;
-  return `R$ ${balance}`;
-}
