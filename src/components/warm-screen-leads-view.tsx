@@ -12,6 +12,7 @@ import type { ProspeccaoListItem } from "@/lib/prospeccao-query";
 import { WarmScreenPromptCell } from "@/components/warm-screen-prompt-cell";
 import { WarmScreenExecutionDetailModal } from "@/components/warm-screen-execution-detail-modal";
 import { formatWarmScreenResultSummary, showWarmScreenResultColumn } from "@/lib/warm-screen/execution-outcome";
+import { Api4comCreditBalanceHint } from "@/components/api4com-credit-balance-hint";
 import { useApi4comWebphone } from "@/components/api4com-call-provider";
 
 type Tab = "lista" | "tempo_real" | "execucoes";
@@ -344,6 +345,7 @@ export function WarmScreenLeadsView({
           </button>
         </div>
         <div className="motor-screen-toolbar__actions" style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+          <Api4comCreditBalanceHint className="api4com-credit-balance-hint--toolbar" />
           {!isAdmin ? (
             <label className="muted" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.8125rem" }}>
               Modo:

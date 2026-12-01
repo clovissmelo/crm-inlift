@@ -1,7 +1,5 @@
-import { API4COM_STALE_FAIL_MESSAGE } from "@/lib/api4com/calls";
 import { humanizeApi4comDialError } from "@/lib/api-error-text";
 import { get, nowIso, run } from "@/lib/db";
-import { WARM_SCREEN_STALE_MESSAGE } from "@/lib/warm-screen/constants";
 import { isWarmScreenCallRow } from "@/lib/warm-screen/call-outcome";
 
 type CallSlice = {
@@ -16,8 +14,6 @@ type CallSlice = {
   technical_result_type_id?: number | null;
   metadata_json: string | null;
 };
-
-const WARM_SCREEN_AUTO_REVERT_MESSAGES = new Set([API4COM_STALE_FAIL_MESSAGE, WARM_SCREEN_STALE_MESSAGE]);
 
 /** Falha antes de a telefonia aceitar a discagem (token, ramal, API indisponível). */
 export function isWarmScreenConnectionFailure(call: Pick<CallSlice, "status" | "api4com_call_id" | "approach_id">): boolean {
@@ -48,27 +44,15 @@ export function isWarmScreenUndeliveredDialFailure(
   return true;
 }
 
-/** Falhas que não devem virar abordagem / histórico (conexão ou encerramento automático por timeout). */
+/**
+ * Só falha de setup (sem ID na API4COM) — reverte o lead e pausa o motor.
+ * Timeout do motor ou número indisponível (call id presente) viram triagem normal e o motor segue.
+ */
 export function isWarmScreenAutoRevertFailure(
-  call: Pick<
-    CallSlice,
-    | "status"
-    | "api4com_call_id"
-    | "approach_id"
-    | "error_message"
-    | "answered_at"
-    | "duration_seconds"
-    | "hangup_cause_code"
-    | "technical_result_type_id"
-  >
+  call: Pick<CallSlice, "status" | "api4com_call_id" | "approach_id">
 ): boolean {
   if (call.approach_id) return false;
-  if (isWarmScreenConnectionFailure(call)) return true;
-  if (isWarmScreenUndeliveredDialFailure(call)) return true;
-  return (
-    call.status === "failed" &&
-    Boolean(call.error_message && WARM_SCREEN_AUTO_REVERT_MESSAGES.has(call.error_message))
-  );
+  return isWarmScreenConnectionFailure(call);
 }
 
 function parseItemAndExecution(meta: string | null): { itemId: number | null; executionId: number | null } {
@@ -110,7 +94,8 @@ export async function dismissWarmScreenConnectionFailureCall(callId: number): Pr
       "SELECT status FROM warm_screen_execution_items WHERE id = @id AND execution_id = @execId",
       { id: itemId, execId: executionId }
     );
-    if (prev && (prev.status === "failed" || prev.status === "dialing")) {
+    const canRevertItem = prev && (prev.status === "failed" || prev.status === "dialing");
+    if (canRevertItem) {
       await run(
         `
           UPDATE warm_screen_executions SET
@@ -121,42 +106,40 @@ export async function dismissWarmScreenConnectionFailureCall(callId: number): Pr
         `,
         { execId: executionId, wasFailed: prev.status === "failed" ? 1 : 0, now }
       );
+
+      await run(
+        `
+          UPDATE warm_screen_execution_items SET
+            status = 'pending',
+            phone_dialed = NULL,
+            contact_id = NULL,
+            api4com_call_row_id = NULL,
+            skip_reason = NULL,
+            error_message = NULL,
+            completed_at = NULL,
+            updated_at = @now
+          WHERE id = @id AND execution_id = @execId AND status IN ('dialing', 'failed')
+        `,
+        { id: itemId, execId: executionId, now }
+      );
+
+      const pauseMsg = call.error_message?.trim()
+        ? humanizeApi4comDialError(call.error_message.trim())
+        : "Falha de conexão com a telefonia antes de discar. Confira ramal online e tente Retomar.";
+
+      await run(
+        `
+          UPDATE warm_screen_executions SET
+            status = 'paused',
+            paused_at = COALESCE(paused_at, @now),
+            current_item_id = NULL,
+            last_error = COALESCE(@pauseMsg, last_error),
+            updated_at = @now
+          WHERE id = @id AND status = 'running'
+        `,
+        { id: executionId, now, pauseMsg }
+      );
     }
-
-    await run(
-      `
-        UPDATE warm_screen_execution_items SET
-          status = 'pending',
-          phone_dialed = NULL,
-          contact_id = NULL,
-          api4com_call_row_id = NULL,
-          skip_reason = NULL,
-          error_message = NULL,
-          completed_at = NULL,
-          updated_at = @now
-        WHERE id = @id AND execution_id = @execId
-      `,
-      { id: itemId, execId: executionId, now }
-    );
-
-    const pauseMsg = call.error_message?.trim()
-      ? humanizeApi4comDialError(call.error_message.trim())
-      : isWarmScreenUndeliveredDialFailure(call)
-        ? "A telefonia encerrou a ligação antes de completar a discagem. Confira ramal/softphone da BDR e tente de novo."
-        : null;
-
-    await run(
-      `
-        UPDATE warm_screen_executions SET
-          status = 'paused',
-          paused_at = COALESCE(paused_at, @now),
-          current_item_id = NULL,
-          last_error = COALESCE(@pauseMsg, last_error),
-          updated_at = @now
-        WHERE id = @id AND status = 'running'
-      `,
-      { id: executionId, now, pauseMsg }
-    );
   }
 
   await run("DELETE FROM api4com_calls WHERE id = @id AND approach_id IS NULL", { id: callId });
