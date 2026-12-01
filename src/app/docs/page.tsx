@@ -1,20 +1,39 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { ApiDocsCatalogTables } from "@/components/api-docs-catalog-tables";
+import { ApiDocsFieldList } from "@/components/api-docs-field-tip";
+import {
+  buildC3FilaFields,
+  buildC3LigacaoFields,
+  buildC3NextActionFields
+} from "@/lib/integration-api/c3-docs-fields";
+import { loadC3DocsReference } from "@/lib/integration-api/load-c3-docs-reference";
 
 export const metadata: Metadata = {
   title: "API de integração — CRM Inlift",
   description: "Documentação da API C3 (português)"
 };
 
+export const dynamic = "force-dynamic";
+
 const BASE = "/api/v1/integrations/c3";
 
-export default function ApiDocsPage() {
+export default async function ApiDocsPage() {
+  const ref = await loadC3DocsReference();
+  const filaFields = buildC3FilaFields(ref);
+  const ligacaoFields = buildC3LigacaoFields(ref);
+  const nextActionFields = buildC3NextActionFields(ref);
+
   return (
     <main className="api-docs">
       <header className="api-docs-header">
         <h1>API de integração C3</h1>
         <p className="muted">
           CRM Inlift · versão 1 · idioma português. Consumo via HTTPS com token Bearer gerado no Admin.
+        </p>
+        <p className="muted api-docs-hint">
+          Passe o mouse sobre cada <strong>nome de campo</strong> para ver a explicação e, quando houver catálogo no
+          banco, as <strong>opções atuais</strong> (id ou slug).
         </p>
         <p>
           <Link href="/login">Entrar no CRM</Link>
@@ -44,8 +63,8 @@ export default function ApiDocsPage() {
       <section>
         <h2>Base URL</h2>
         <p>
-          Use o domínio público do CRM (ex.: <code>https://api.suaempresa.com.br</code> ou o host Vercel) + caminhos
-          abaixo. Recomendamos subdomínio <code>api.</code> apontando para o mesmo deploy.
+          Use o domínio público do CRM (ex.: <code>https://api.inliftcrm.com.br</code>) + caminhos abaixo. O subdomínio{" "}
+          <code>api.</code> aponta para o mesmo deploy que o site principal.
         </p>
       </section>
 
@@ -58,13 +77,11 @@ export default function ApiDocsPage() {
       <section>
         <h2>GET {BASE}/fila-prospeccao</h2>
         <p>
-          Mesma fila da tela <strong>Leads para contato</strong> (pull). <strong>Obrigatório:</strong>{" "}
-          <code>product_id</code>.
+          Mesma fila da tela <strong>Leads para contato</strong> (pull). Resposta: <code>items</code> +{" "}
+          <code>total</code>.
         </p>
-        <p>
-          Query opcional: <code>limit</code>, <code>offset</code>, <code>uf</code>, <code>city</code>,{" "}
-          <code>bdr_user_id</code>, <code>prioridade</code>, <code>search</code>.
-        </p>
+        <h3 className="api-docs-sub">Parâmetros de query</h3>
+        <ApiDocsFieldList fields={filaFields} />
         <p className="muted">
           Leads enviados pela tela <strong>Organizar leads → Enviar para BDR IA (C3)</strong> ficam na fila do produto
           escolhido, com <code>bdr_user_id</code> da BDR IA configurada no Admin. A C3 pode filtrar só esses leads com{" "}
@@ -76,38 +93,21 @@ export default function ApiDocsPage() {
         <h2>GET {BASE}/clientes/[id]/contexto-discagem</h2>
         <p>
           Telefones elegíveis, sugestão de discagem e regras de ciclo (respeite <code>eligible_now</code>). Query opcional:{" "}
-          <code>product_id</code>.
+          <code>product_id</code> (use os ids da tabela de produtos).
         </p>
       </section>
 
       <section>
         <h2>POST {BASE}/ligacoes</h2>
-        <p>Registra ligação concluída (origem <strong>IA</strong>). Idempotência: <code>external_call_id</code> único.</p>
-        <p>Campos principais (JSON):</p>
-        <ul>
-          <li>
-            <code>external_call_id</code>, <code>client_id</code>, <code>product_id</code> (obrigatórios)
-          </li>
-          <li>
-            <code>call_technical_result_type_id</code>, <code>contact_outcome_type_id</code>,{" "}
-            <code>result_type_id</code> — IDs do catálogo
-          </li>
-          <li>
-            <code>contact_id</code>, <code>client_phone_id</code>, <code>occurred_at</code>,{" "}
-            <code>spoke_with_decision_maker</code>, dados da pessoa contatada
-          </li>
-          <li>
-            <code>next_action</code> — mesmo formato do CRM: <code>none</code>, <code>schedule_return</code>,{" "}
-            <code>schedule_meeting</code>, <code>pause</code>, <code>close</code>
-          </li>
-          <li>
-            Opcional: <code>duration_seconds</code>, <code>recording_url</code>, <code>transcript</code>,{" "}
-            <code>summary</code>, <code>notes</code>
-          </li>
-        </ul>
+        <p>Registra ligação concluída (origem <strong>IA</strong>). Idempotência via <code>external_call_id</code>.</p>
+        <h3 className="api-docs-sub">Corpo JSON</h3>
+        <ApiDocsFieldList fields={ligacaoFields} />
+        <h3 className="api-docs-sub">Objeto next_action</h3>
+        <ApiDocsFieldList fields={nextActionFields} />
         <p>
-          Resposta 201: <code>{"{ ok: true, approach_id: number }"}</code>. Conflito 409 se{" "}
-          <code>external_call_id</code> já existir.
+          Resposta <strong>201</strong>: <code>{"{ ok: true, approach_id: number }"}</code>. Conflito{" "}
+          <strong>409</strong> se <code>external_call_id</code> já existir. Erros de validação das 3 camadas:{" "}
+          <strong>400</strong> com mensagem em português.
         </p>
         <p>
           A abordagem é atribuída ao BDR dono do lead (<code>clients.bdr_user_id</code>) quando existir. Alimenta dashboard
@@ -134,6 +134,17 @@ export default function ApiDocsPage() {
         </ol>
       </section>
 
+      <ApiDocsCatalogTables
+        technical={ref.technicalOptions}
+        contact={ref.contactOptions}
+        commercial={ref.commercialOptions}
+        products={ref.productOptions}
+        priorities={ref.priorityOptions}
+        pauseReasons={ref.pauseReasonOptions}
+        closeReasons={ref.closeReasonOptions}
+        associations={ref.associationRows}
+      />
+
       <style>{`
         .api-docs {
           max-width: 52rem;
@@ -146,6 +157,9 @@ export default function ApiDocsPage() {
           padding-bottom: 1rem;
           border-bottom: 1px solid var(--border, #333);
         }
+        .api-docs-hint {
+          font-size: 0.92rem;
+        }
         .api-docs h1 {
           margin: 0 0 0.5rem;
         }
@@ -156,11 +170,126 @@ export default function ApiDocsPage() {
           font-size: 1.15rem;
           margin-bottom: 0.5rem;
         }
+        .api-docs-sub {
+          font-size: 1rem;
+          margin: 1rem 0 0.35rem;
+          font-weight: 600;
+        }
         .api-docs code {
           font-size: 0.9em;
         }
         .api-docs ul, .api-docs ol {
           padding-left: 1.25rem;
+        }
+        .api-docs-field-list {
+          list-style: none;
+          padding-left: 0;
+          margin: 0.5rem 0 0;
+        }
+        .api-docs-field-list li {
+          margin-bottom: 0.35rem;
+        }
+        .api-docs-field-tip {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          gap: 0.35rem;
+          vertical-align: middle;
+        }
+        .api-docs-field-tip__name {
+          cursor: help;
+          border-bottom: 1px dotted var(--muted, #888);
+        }
+        .api-docs-field-tip__name:focus-visible {
+          outline: 2px solid var(--brand, #e86b2a);
+          outline-offset: 2px;
+        }
+        .api-docs-field-tip__req {
+          font-size: 0.72rem;
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+          color: var(--brand, #e86b2a);
+          font-weight: 600;
+        }
+        .api-docs-field-tip__count {
+          font-size: 0.72rem;
+          color: var(--muted, #999);
+        }
+        .api-docs-field-tip__bubble {
+          display: none;
+          position: absolute;
+          left: 0;
+          top: calc(100% + 6px);
+          z-index: 20;
+          width: min(24rem, 92vw);
+          max-height: min(20rem, 50vh);
+          overflow: auto;
+          padding: 0.55rem 0.65rem;
+          font-size: 0.85rem;
+          line-height: 1.45;
+          font-family: inherit;
+          color: var(--fg, #eee);
+          background: var(--panel, #1a1a1a);
+          border: 1px solid var(--border, #404040);
+          border-radius: 6px;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+          pointer-events: none;
+          text-align: left;
+        }
+        .api-docs-field-tip__options {
+          display: block;
+          margin-top: 0.45rem;
+          padding-top: 0.45rem;
+          border-top: 1px solid var(--border, #404040);
+        }
+        .api-docs-field-tip__options ul {
+          margin: 0.35rem 0 0;
+          padding-left: 1.1rem;
+        }
+        .api-docs-field-tip__options li {
+          margin-bottom: 0.2rem;
+        }
+        .api-docs-field-tip:hover .api-docs-field-tip__bubble,
+        .api-docs-field-tip:focus-within .api-docs-field-tip__bubble {
+          display: block;
+        }
+        .api-docs-catalogs {
+          margin-top: 2.5rem;
+          padding-top: 1.5rem;
+          border-top: 1px solid var(--border, #333);
+        }
+        .api-docs-catalog-grid {
+          display: flex;
+          flex-direction: column;
+          gap: 1.25rem;
+          margin-top: 1rem;
+        }
+        .api-docs-catalog h3 {
+          font-size: 0.98rem;
+          margin: 0 0 0.5rem;
+        }
+        .api-docs-catalog-scroll {
+          overflow: auto;
+          max-height: 16rem;
+          border: 1px solid var(--border, #333);
+          border-radius: 6px;
+        }
+        .api-docs-catalog-table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 0.85rem;
+        }
+        .api-docs-catalog-table th,
+        .api-docs-catalog-table td {
+          padding: 0.35rem 0.55rem;
+          border-bottom: 1px solid var(--border, #333);
+          text-align: left;
+          vertical-align: top;
+        }
+        .api-docs-catalog-table thead th {
+          position: sticky;
+          top: 0;
+          background: var(--panel, #1a1a1a);
         }
       `}</style>
     </main>
