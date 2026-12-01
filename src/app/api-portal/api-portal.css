@@ -83,7 +83,7 @@
   align-items: flex-start;
   justify-content: flex-end;
   gap: 0.65rem;
-  min-height: 8.5rem;
+  min-height: 9.25rem;
   padding: 1.15rem 1.2rem;
   border-radius: 1rem;
   border: 1px solid #27272a;
@@ -119,6 +119,8 @@
   font-size: 0.8rem;
   color: #a1a1aa;
   line-height: 1.35;
+  white-space: pre-line;
+  min-height: calc(0.8rem * 1.35 * 2);
 }
 
 .api-portal-login-card {

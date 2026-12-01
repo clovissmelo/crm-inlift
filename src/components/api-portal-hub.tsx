@@ -24,46 +24,44 @@ const TILES = [
   {
     href: "/docs",
     label: "Documentação",
-    hint: "Guia da API 3C em português",
+    hint: "Guia da API 3C em português\nReferência de endpoints e campos",
     icon: BookOpen
   },
   {
     href: `${INTEGRATION_3C_API_PREFIX}/openapi`,
     label: "OpenAPI",
-    hint: "Esquema JSON para ferramentas",
+    hint: "Esquema JSON para ferramentas\nAbre em nova aba (público)",
     icon: FileJson,
     external: true
   },
   {
     href: "/api-portal/teste",
     label: "Status e teste",
-    hint: "Valida seu Bearer na API",
+    hint: "Valida seu Bearer na API\nChamada automática GET /status",
     icon: Activity
   },
   {
     href: "/api-portal/simulador",
     label: "Simulador",
-    hint: "Envio/recebimento com validação e erros claros",
+    hint: "Monte envio e recebimento HTTP\nValidação local antes de chamar",
     icon: Terminal
   },
   {
     href: "/api-portal/token",
     label: "Meu token",
-    hint: "Bearer para chamadas automáticas",
+    hint: "Bearer para chamadas automáticas\nCopie o token da integração",
     icon: KeyRound
   },
   {
-    href: `${INTEGRATION_3C_API_PREFIX}/catalogos`,
+    href: "/api-portal/catalogos",
     label: "Catálogos",
-    hint: "IDs de fila, produtos e mais",
-    icon: ListTree,
-    external: true,
-    externalNote: "Requer Bearer"
+    hint: "IDs de fila, produtos e mais\nUsa o token da sua sessão",
+    icon: ListTree
   },
   {
-    href: "/docs",
+    href: "/api-portal/simulador?preset=ligacoes",
     label: "Ligações e fila",
-    hint: "POST de ligações e fila de prospecção",
+    hint: "POST /ligacoes e fila no simulador\nModelos prontos para testar",
     icon: PhoneCall
   }
 ] as const;
@@ -110,16 +108,18 @@ export function ApiPortalHub({ userName, userEmail }: Props) {
             );
             if ("external" in tile && tile.external) {
               return (
-                <li key={tile.href}>
+                <li key={tile.label}>
                   <a className={className} href={tile.href} target="_blank" rel="noopener noreferrer">
                     {inner}
                   </a>
                 </li>
               );
             }
+            const [pathOnly, query] = tile.href.split("?");
+            const href = (query ? (`${pathOnly}?${query}` as Route) : (tile.href as Route));
             return (
-              <li key={tile.href}>
-                <Link className={className} href={tile.href as Route}>
+              <li key={tile.label}>
+                <Link className={className} href={href}>
                   {inner}
                 </Link>
               </li>

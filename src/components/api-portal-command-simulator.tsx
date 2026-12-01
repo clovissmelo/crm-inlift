@@ -1,29 +1,22 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { SimulatorPresetId } from "@/lib/integration-api/api-portal-simulator";
 import {
   SIMULATOR_PRESETS,
   buildSendCommandPreview,
   interpretApiResponse,
   validateSimulatorRequest,
-  type SimulatorPresetId,
   type ValidationIssue
 } from "@/lib/integration-api/api-portal-simulator";
 
-export function ApiPortalCommandSimulator() {
-  const [presetId, setPresetId] = useState<SimulatorPresetId>("status");
-  const [method, setMethod] = useState<"GET" | "POST">("GET");
-  const [path, setPath] = useState(SIMULATOR_PRESETS[0].path);
-  const [query, setQuery] = useState("");
-  const [body, setBody] = useState("");
-  const [tokenMask, setTokenMask] = useState("••••••••••••");
-  const [validationIssues, setValidationIssues] = useState<ValidationIssue[] | null>(null);
-  const [sending, setSending] = useState(false);
-  const [responseStatus, setResponseStatus] = useState<number | null>(null);
-  const [responseBody, setResponseBody] = useState<string | null>(null);
-  const [responseMeta, setResponseMeta] = useState<{ title: string; hints: string[]; ok: boolean } | null>(null);
-  const [runError, setRunError] = useState<string | null>(null);
+type Props = {
+  initialPreset?: SimulatorPresetId;
+};
 
+const PRESET_IDS = new Set<SimulatorPresetId>(["status", "catalogos", "fila", "ligacoes", "contexto", "custom"]);
+
+export function ApiPortalCommandSimulator({ initialPreset }: Props) {
   const applyPreset = useCallback((id: SimulatorPresetId) => {
     const p = SIMULATOR_PRESETS.find((x) => x.id === id) ?? SIMULATOR_PRESETS[0];
     setPresetId(id);
@@ -37,6 +30,28 @@ export function ApiPortalCommandSimulator() {
     setResponseMeta(null);
     setRunError(null);
   }, []);
+
+  const [presetId, setPresetId] = useState<SimulatorPresetId>(() =>
+    initialPreset && PRESET_IDS.has(initialPreset) ? initialPreset : "status"
+  );
+  const initial = SIMULATOR_PRESETS.find((x) => x.id === (initialPreset && PRESET_IDS.has(initialPreset) ? initialPreset : "status")) ?? SIMULATOR_PRESETS[0];
+  const [method, setMethod] = useState<"GET" | "POST">(initial.method);
+  const [path, setPath] = useState(initial.path);
+  const [query, setQuery] = useState(initial.query);
+  const [body, setBody] = useState(initial.body);
+  const [tokenMask, setTokenMask] = useState("••••••••••••");
+  const [validationIssues, setValidationIssues] = useState<ValidationIssue[] | null>(null);
+  const [sending, setSending] = useState(false);
+  const [responseStatus, setResponseStatus] = useState<number | null>(null);
+  const [responseBody, setResponseBody] = useState<string | null>(null);
+  const [responseMeta, setResponseMeta] = useState<{ title: string; hints: string[]; ok: boolean } | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialPreset && PRESET_IDS.has(initialPreset)) {
+      applyPreset(initialPreset);
+    }
+  }, [initialPreset, applyPreset]);
 
   const sendPreview = useMemo(
     () =>
