@@ -14,7 +14,8 @@ export function AdminIntegrationApiPanel() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", token_label: "Produção" });
+  const [generatedPassword, setGeneratedPassword] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: "", email: "", token_label: "Produção", password: "" });
   const [saving, setSaving] = useState(false);
   const [savingC3Bdr, setSavingC3Bdr] = useState(false);
 
@@ -72,20 +73,31 @@ export function AdminIntegrationApiPanel() {
     setMessage(null);
     setError(null);
     setNewToken(null);
+    setGeneratedPassword(null);
     const res = await fetch("/api/admin/integration-api-users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form)
+      body: JSON.stringify({
+        name: form.name,
+        email: form.email,
+        token_label: form.token_label,
+        ...(form.password.trim() ? { password: form.password.trim() } : {})
+      })
     });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; token?: string };
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      token?: string;
+      generated_password?: string | null;
+    };
     if (!res.ok) {
       setError(data.error ?? "Erro ao criar.");
       setSaving(false);
       return;
     }
     setNewToken(data.token ?? null);
-    setMessage("Usuário criado. Copie o token abaixo.");
-    setForm({ name: "", email: "", token_label: "Produção" });
+    setGeneratedPassword(data.generated_password ?? null);
+    setMessage("Usuário criado. Token consultável depois em «Ver token» ou em /integracao-api/acesso.");
+    setForm({ name: "", email: "", token_label: "Produção", password: "" });
     setSaving(false);
     void load();
   }
@@ -108,6 +120,19 @@ export function AdminIntegrationApiPanel() {
     void load();
   }
 
+  async function revealToken(tokenId: number) {
+    setError(null);
+    const res = await fetch(`/api/admin/integration-api-tokens/${tokenId}/reveal`);
+    const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
+    if (!res.ok) {
+      setError(data.error ?? "Não foi possível ler o token.");
+      return;
+    }
+    setNewToken(data.token ?? null);
+    setGeneratedPassword(null);
+    setMessage("Token ativo (você pode copiar abaixo).");
+  }
+
   async function revokeToken(tokenId: number) {
     if (!confirm("Revogar este token? Integrações que o usam deixarão de funcionar.")) return;
     const res = await fetch(`/api/admin/integration-api-tokens/${tokenId}`, { method: "PATCH" });
@@ -123,16 +148,22 @@ export function AdminIntegrationApiPanel() {
     <div>
       <h1 className="page-title">Integração API (3C)</h1>
       <PageIntro>
-        Cria usuários com perfil <strong>Consulta de API</strong> e token Bearer. Documentação pública em{" "}
-        <a href="/docs">/docs</a>.
+        Cria usuários com perfil <strong>Consulta de API</strong> e token Bearer. Documentação em <a href="/docs">/docs</a>.
+        O integrador pode entrar com e-mail/senha em <a href="/integracao-api/acesso">/integracao-api/acesso</a> e ver o
+        token. Admin pode usar <strong>Ver token</strong> a qualquer momento (após migração 061).
       </PageIntro>
 
       {error ? <div className="alert alert-error">{error}</div> : null}
       {message ? <div className="alert alert-success">{message}</div> : null}
       {newToken ? (
         <div className="panel" style={{ padding: "1rem", marginBottom: "1rem" }}>
-          <p className="label">Token (exibir uma vez)</p>
+          <p className="label">Token API</p>
           <code style={{ wordBreak: "break-all", display: "block" }}>{newToken}</code>
+          {generatedPassword ? (
+            <p className="muted" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+              Senha de login gerada (guarde): <code>{generatedPassword}</code>
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -194,6 +225,17 @@ export function AdminIntegrationApiPanel() {
               onChange={(e) => setForm((f) => ({ ...f, token_label: e.target.value }))}
             />
           </label>
+          <label className="label" style={{ gridColumn: "1 / -1" }}>
+            Senha de login (opcional, mín. 8 caracteres)
+            <input
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={form.password}
+              onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+              placeholder="Defina para a 3C acessar /integracao-api/acesso"
+            />
+          </label>
         </div>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void createUser()}>
           {saving ? "Criando…" : "Criar usuário e token"}
@@ -226,7 +268,12 @@ export function AdminIntegrationApiPanel() {
                 {u.last_used_at ? ` · Último uso ${u.last_used_at}` : ""}
               </span>
               <span>
-                <button type="button" className="btn" onClick={() => void rotateToken(u.user_id)}>
+                {u.token_id ? (
+                  <button type="button" className="btn" onClick={() => void revealToken(u.token_id!)}>
+                    Ver token
+                  </button>
+                ) : null}
+                <button type="button" className="btn" style={{ marginLeft: u.token_id ? 8 : 0 }} onClick={() => void rotateToken(u.user_id)}>
                   Novo token
                 </button>
                 {u.token_id ? (

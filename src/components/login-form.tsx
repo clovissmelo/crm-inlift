@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
+import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -21,13 +22,13 @@ export function LoginForm() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password })
     });
-    const data = (await res.json()) as { error?: string };
+    const data = (await res.json()) as { error?: string; redirect_to?: string };
     setLoading(false);
     if (!res.ok) {
       setError(data.error ?? "Não foi possível entrar.");
       return;
     }
-    router.push("/dashboard");
+    router.push((data.redirect_to ?? "/dashboard") as Route);
     router.refresh();
   }
 

@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: Params) {
       token: tokenRow.token,
       token_id: tokenRow.id,
       token_prefix: tokenRow.prefix,
-      warning: "Guarde o token agora. Ele não será exibido novamente."
+      warning: "O token pode ser consultado depois em «Ver token» ou em /integracao-api/acesso."
     },
     { status: 201 }
   );

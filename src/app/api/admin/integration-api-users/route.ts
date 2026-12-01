@@ -9,7 +9,8 @@ import { z } from "zod";
 const createSchema = z.object({
   name: z.string().trim().min(1),
   email: z.string().trim().email(),
-  token_label: z.string().trim().optional()
+  token_label: z.string().trim().optional(),
+  password: z.string().min(8).max(128).optional()
 });
 
 export async function GET() {
@@ -37,7 +38,8 @@ export async function POST(request: Request) {
       name: parsed.data.name,
       email: parsed.data.email,
       tokenLabel: parsed.data.token_label,
-      createdByUserId: user.id
+      createdByUserId: user.id,
+      password: parsed.data.password
     });
     return Response.json(
       {
@@ -45,7 +47,9 @@ export async function POST(request: Request) {
         token: created.token,
         token_id: created.token_id,
         token_prefix: created.token_prefix,
-        warning: "Guarde o token agora. Ele não será exibido novamente."
+        generated_password: created.generated_password ?? null,
+        warning:
+          "O token também pode ser consultado depois em «Ver token» (admin) ou em /integracao-api/acesso após login."
       },
       { status: 201 }
     );

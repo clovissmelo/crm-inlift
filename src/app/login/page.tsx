@@ -6,9 +6,11 @@ import {
   Target,
   UserPlus
 } from "lucide-react";
+import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/login-form";
 import { getCurrentUser } from "@/lib/auth";
+import { postLoginPathForUser } from "@/lib/integration-api/login-redirect";
 import "./login.css";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +25,7 @@ const FEATURES = [
 
 export default async function LoginPage() {
   const user = await getCurrentUser();
-  if (user) redirect("/dashboard");
+  if (user) redirect((await postLoginPathForUser(user.id)) as Route);
 
   return (
     <main className="login-page">

@@ -90,7 +90,7 @@ async function main() {
     return;
   }
 
-  const res = await fetch(`${base}/api/v1/integrations/c3/ligacoes`, {
+  const res = await fetch(`${base}/api/v1/integrations/3c/ligacoes`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload)
