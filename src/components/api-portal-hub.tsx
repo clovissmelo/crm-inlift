@@ -7,7 +7,8 @@ import {
   KeyRound,
   ListTree,
   LogOut,
-  PhoneCall
+  PhoneCall,
+  Terminal
 } from "lucide-react";
 import Link from "next/link";
 import type { Route } from "next";
@@ -38,6 +39,12 @@ const TILES = [
     label: "Status e teste",
     hint: "Valida seu Bearer na API",
     icon: Activity
+  },
+  {
+    href: "/api-portal/simulador",
+    label: "Simulador",
+    hint: "Envio/recebimento com validação e erros claros",
+    icon: Terminal
   },
   {
     href: "/api-portal/token",

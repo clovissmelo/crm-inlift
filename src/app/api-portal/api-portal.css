@@ -177,3 +177,146 @@
   font-size: 0.8rem;
   overflow: auto;
 }
+
+.api-portal-simulator__lead {
+  margin: 0.35rem 0 1rem;
+  font-size: 0.9rem;
+  color: #a1a1aa;
+  line-height: 1.5;
+}
+
+.api-portal-simulator__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.api-portal-simulator__h3 {
+  margin: 0 0 0.85rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.api-portal-simulator__label {
+  display: block;
+  margin: 0.65rem 0 0.35rem;
+  font-size: 0.8rem;
+  color: #a1a1aa;
+}
+
+.api-portal-simulator__select,
+.api-portal-simulator__input,
+.api-portal-simulator__textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 0.5rem;
+  border: 1px solid #3f3f46;
+  background: #18181b;
+  color: #fafafa;
+  font-size: 0.875rem;
+  padding: 0.55rem 0.65rem;
+}
+
+.api-portal-simulator__select--short {
+  max-width: 8rem;
+}
+
+.api-portal-simulator__textarea {
+  font-family: ui-monospace, monospace;
+  resize: vertical;
+  min-height: 12rem;
+}
+
+.api-portal-simulator__preview {
+  margin-top: 0.5rem;
+  max-height: 16rem;
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.api-portal-simulator__preview--tall {
+  max-height: 22rem;
+  min-height: 10rem;
+}
+
+.api-portal-simulator__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 1rem;
+  align-items: center;
+}
+
+.api-portal-simulator__btn {
+  border: 1px solid #52525b;
+  background: transparent;
+  color: #e4e4e7;
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.api-portal-simulator__btn:hover:not(:disabled) {
+  background: #27272a;
+}
+
+.api-portal-simulator__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.api-portal-simulator__ok {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.5rem;
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+  font-size: 0.875rem;
+}
+
+.api-portal-simulator__validation-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.api-portal-simulator__validation-list {
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.api-portal-simulator__validation-list--error {
+  color: #fca5a5;
+}
+
+.api-portal-simulator__validation-list--warn {
+  color: #fde047;
+}
+
+.api-portal-simulator__result {
+  margin: 0 0 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.api-portal-simulator__result ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.api-portal-simulator__result--ok {
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.api-portal-simulator__result--err {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}

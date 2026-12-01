@@ -34,9 +34,9 @@ export function ApiPortalLoginForm() {
 
   return (
     <form className="login-form" onSubmit={onSubmit}>
-      <p className="login-form__eyebrow">API INTEGRAÇÃO 3C</p>
+      <p className="login-form__eyebrow">API INTEGRAÇÃO</p>
       <h1 className="login-form__title">Portal da API</h1>
-      <p className="login-form__subtitle">Acesso restrito ao perfil Consulta de API.</p>
+      <p className="login-form__subtitle">Acesso restrito a Consulta de API.</p>
 
       {error ? <div className="login-error">{error}</div> : null}
 
@@ -98,10 +98,6 @@ export function ApiPortalLoginForm() {
           </span>
         ) : null}
       </button>
-
-      <p className="login-support">
-        Documentação pública em <a href="/docs">/docs</a> (sem login). Dúvidas: administrador Inlift.
-      </p>
     </form>
   );
 }
