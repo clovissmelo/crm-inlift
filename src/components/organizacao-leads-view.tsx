@@ -26,11 +26,13 @@ const defaultFilters = {
 export function OrganizacaoLeadsView({
   bdrs,
   products,
-  isAdmin = false
+  isAdmin = false,
+  c3Bdr = null
 }: {
   bdrs: User[];
   products: Array<{ id: number; name: string }>;
   isAdmin?: boolean;
+  c3Bdr?: { id: number; name: string; email: string } | null;
 }) {
   const [items, setItems] = useState<ClientListItemWithQueue[]>([]);
   const [total, setTotal] = useState(0);
@@ -40,6 +42,8 @@ export function OrganizacaoLeadsView({
   const [toProduct, setToProduct] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmProductOpen, setConfirmProductOpen] = useState(false);
+  const [confirmC3Open, setConfirmC3Open] = useState(false);
+  const [c3Busy, setC3Busy] = useState(false);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [deletePhrase, setDeletePhrase] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -105,7 +109,28 @@ export function OrganizacaoLeadsView({
     () => (selectedCount > 0 ? `APAGAR ${selectedCount}` : ""),
     [selectedCount]
   );
-  const targetBdrName = bdrs.find((b) => String(b.id) === toBdr)?.name ?? "";
+  const c3BdrLabel = c3Bdr ? `BDR IA (C3) — ${c3Bdr.name}` : null;
+  const bdrOptions = useMemo(() => {
+    const list = [...bdrs];
+    if (c3Bdr && !list.some((b) => b.id === c3Bdr.id)) {
+      list.unshift({
+        id: c3Bdr.id,
+        name: `${c3Bdr.name} (C3)`,
+        email: c3Bdr.email,
+        phone: null,
+        photo_path: null,
+        roles: ["bdr"],
+        status: "active",
+        created_at: "",
+        last_access_at: null
+      });
+    }
+    return list;
+  }, [bdrs, c3Bdr]);
+  const targetBdrName =
+    c3Bdr && String(toBdr) === String(c3Bdr.id)
+      ? c3BdrLabel ?? c3Bdr.name
+      : (bdrOptions.find((b) => String(b.id) === toBdr)?.name ?? "");
   const targetProductName = products.find((p) => String(p.id) === toProduct)?.name ?? "";
   const productNameById = new Map(products.map((p) => [p.id, p.name]));
 
@@ -158,6 +183,45 @@ export function OrganizacaoLeadsView({
       if (v !== "") out[k] = v;
     }
     return out;
+  }
+
+  async function executeC3Ia() {
+    if (!c3Bdr || !toProduct) return;
+    setMessage(null);
+    setError(null);
+    setC3Busy(true);
+    const res = await fetch("/api/clients/bulk-c3-ia", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        product_id: Number(toProduct),
+        select_all: selectAllResults,
+        client_ids: selectAllResults ? undefined : [...selected],
+        filters: selectAllResults ? organizacaoFiltersForApi(filters) : undefined
+      })
+    });
+    const data = (await res.json()) as {
+      error?: string;
+      updated?: number;
+      skipped?: Array<{ id: number; reason: string }>;
+      c3_bdr_name?: string;
+    };
+    setC3Busy(false);
+    if (!res.ok) {
+      setError(data.error ?? "Falha ao enviar para BDR IA");
+      return;
+    }
+    const skipped = data.skipped?.length ?? 0;
+    const productName = products.find((p) => String(p.id) === toProduct)?.name ?? "produto";
+    setMessage(
+      skipped > 0
+        ? `${data.updated ?? 0} lead(s) na fila C3 (${productName}) como ${data.c3_bdr_name ?? "BDR IA"}. ${skipped} ignorado(s) (ex.: sem telefone).`
+        : `${data.updated ?? 0} lead(s) enviado(s) à fila C3 (${productName}) como ${data.c3_bdr_name ?? "BDR IA"}.`
+    );
+    setConfirmC3Open(false);
+    setSelected(new Set());
+    setSelectAllResults(false);
+    void load();
   }
 
   async function executeProductLink() {
@@ -234,7 +298,13 @@ export function OrganizacaoLeadsView({
 
   return (
     <div>
-      <PageIntro>Vincule ou atribua BDR e/ou produto aos leads.</PageIntro>
+      <PageIntro>
+        Vincule ou atribua BDR e/ou produto aos leads. Use <strong>Enviar para BDR IA (C3)</strong> para colocar na
+        fila da integração (produto obrigatório).
+        {!c3Bdr ? (
+          <span className="muted"> Configure a BDR IA em Admin → Integração API (C3).</span>
+        ) : null}
+      </PageIntro>
 
       <div className="client-filters-block">
         <FilterBar>
@@ -253,9 +323,9 @@ export function OrganizacaoLeadsView({
           <FilterSelect label="BDR atual" value={filters.bdr_user_id} onChange={(e) => setFilters((f) => ({ ...f, bdr_user_id: e.target.value }))}>
             <option value="">Todas</option>
             <option value="none">Nenhum</option>
-            {bdrs.map((b) => (
+            {bdrOptions.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.name}
+                {c3Bdr && b.id === c3Bdr.id ? `BDR IA (C3) — ${c3Bdr.name}` : b.name}
               </option>
             ))}
           </FilterSelect>
@@ -303,9 +373,9 @@ export function OrganizacaoLeadsView({
             onChange={(e) => setToBdr(e.target.value)}
           >
             <option value="">Selecione</option>
-            {bdrs.map((b) => (
+            {bdrOptions.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.name}
+                {c3Bdr && b.id === c3Bdr.id ? `BDR IA (C3) — ${c3Bdr.name}` : b.name}
               </option>
             ))}
           </select>
@@ -346,6 +416,24 @@ export function OrganizacaoLeadsView({
           onClick={() => setConfirmProductOpen(true)}
         >
           Vincular produto
+        </button>
+        <button
+          className="btn btn-brand organizacao-bulk-bar-btn organizacao-bulk-bar-btn--c3"
+          type="button"
+          disabled={!c3Bdr || !toProduct || selectedCount === 0}
+          title={
+            !c3Bdr
+              ? "Configure a BDR IA no admin"
+              : !toProduct
+                ? "Selecione o produto da fila C3"
+                : undefined
+          }
+          onClick={() => {
+            setError(null);
+            setConfirmC3Open(true);
+          }}
+        >
+          Enviar para BDR IA (C3)
         </button>
         {isAdmin ? (
           <button
@@ -443,6 +531,33 @@ export function OrganizacaoLeadsView({
           Próxima
         </button>
       </div>
+
+      <CadastroModal
+        open={confirmC3Open}
+        title="Enviar para BDR IA (C3)"
+        onClose={() => {
+          if (!c3Busy) setConfirmC3Open(false);
+        }}
+      >
+        <p className="muted" style={{ marginTop: 0 }}>
+          Enviar <strong>{selectedCount}</strong> lead(s) para a fila da integração C3 com produto{" "}
+          <strong>{targetProductName}</strong>? Os leads ficarão na fila de prospecção desse produto, atribuídos a{" "}
+          <strong>{c3BdrLabel ?? "BDR IA"}</strong>.
+        </p>
+        <p className="muted">
+          A C3 pode filtrar a fila por <code>bdr_user_id</code> e <code>product_id</code>. Leads sem telefone são
+          ignorados.
+        </p>
+        {error && confirmC3Open ? <div className="alert alert-error">{error}</div> : null}
+        <div style={{ display: "flex", gap: "0.5rem", marginTop: "1rem", flexWrap: "wrap" }}>
+          <button className="btn btn-brand" type="button" disabled={c3Busy} onClick={() => void executeC3Ia()}>
+            {c3Busy ? "Enviando…" : "Confirmar envio à IA"}
+          </button>
+          <button className="btn" type="button" disabled={c3Busy} onClick={() => setConfirmC3Open(false)}>
+            Cancelar
+          </button>
+        </div>
+      </CadastroModal>
 
       <CadastroModal
         open={confirmOpen}

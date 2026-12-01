@@ -338,7 +338,7 @@ a.app-text-link:hover {
 
 .organizacao-bulk-bar {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.25fr) auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.25fr) auto auto auto minmax(0, 1fr);
   gap: 0.65rem 0.85rem;
   align-items: end;
 }
@@ -355,7 +355,7 @@ a.app-text-link:hover {
 }
 
 .organizacao-bulk-bar--no-delete {
-  grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.25fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.25fr) auto auto minmax(0, 1fr);
 }
 
 .organizacao-bulk-bar-btn--delete {

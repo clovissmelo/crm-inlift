@@ -65,6 +65,11 @@ export default function ApiDocsPage() {
           Query opcional: <code>limit</code>, <code>offset</code>, <code>uf</code>, <code>city</code>,{" "}
           <code>bdr_user_id</code>, <code>prioridade</code>, <code>search</code>.
         </p>
+        <p className="muted">
+          Leads enviados pela tela <strong>Organizar leads → Enviar para BDR IA (C3)</strong> ficam na fila do produto
+          escolhido, com <code>bdr_user_id</code> da BDR IA configurada no Admin. A C3 pode filtrar só esses leads com{" "}
+          <code>bdr_user_id</code> na query.
+        </p>
       </section>
 
       <section>

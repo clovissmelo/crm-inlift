@@ -4,14 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import { PageIntro } from "@/components/page-intro";
 import type { IntegrationApiUserRow } from "@/lib/integration-api/tokens";
 
+type C3BdrOption = { id: number; name: string; email: string };
+
 export function AdminIntegrationApiPanel() {
   const [users, setUsers] = useState<IntegrationApiUserRow[]>([]);
+  const [bdrs, setBdrs] = useState<C3BdrOption[]>([]);
+  const [c3BdrId, setC3BdrId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", email: "", token_label: "Produção" });
   const [saving, setSaving] = useState(false);
+  const [savingC3Bdr, setSavingC3Bdr] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -27,9 +32,40 @@ export function AdminIntegrationApiPanel() {
     setLoading(false);
   }, []);
 
+  const loadC3Bdr = useCallback(async () => {
+    const res = await fetch("/api/admin/c3-bdr");
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      configured: C3BdrOption | null;
+      bdrs: C3BdrOption[];
+    };
+    setBdrs(data.bdrs ?? []);
+    setC3BdrId(data.configured ? String(data.configured.id) : "");
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadC3Bdr();
+  }, [load, loadC3Bdr]);
+
+  async function saveC3Bdr() {
+    setSavingC3Bdr(true);
+    setError(null);
+    setMessage(null);
+    const res = await fetch("/api/admin/c3-bdr", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: c3BdrId ? Number(c3BdrId) : null })
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setSavingC3Bdr(false);
+    if (!res.ok) {
+      setError(data.error ?? "Não foi possível salvar a BDR IA.");
+      return;
+    }
+    setMessage("BDR IA (fila C3) atualizada.");
+    void loadC3Bdr();
+  }
 
   async function createUser() {
     setSaving(true);
@@ -99,6 +135,34 @@ export function AdminIntegrationApiPanel() {
           <code style={{ wordBreak: "break-all", display: "block" }}>{newToken}</code>
         </div>
       ) : null}
+
+      <section className="panel" style={{ padding: "1rem", marginBottom: "1.25rem" }}>
+        <h2 style={{ marginTop: 0 }}>BDR IA (fila C3)</h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Usuário BDR responsável pelos leads enviados em <strong>Organizar leads → Enviar para BDR IA</strong>. Use uma
+          BDR real (perfil BDR) para métricas; o token da API é independente.
+        </p>
+        <label className="label">
+          BDR responsável pela discagem IA
+          <select className="select" value={c3BdrId} onChange={(e) => setC3BdrId(e.target.value)}>
+            <option value="">— Não configurado —</option>
+            {bdrs.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ marginTop: "0.75rem" }}
+          disabled={savingC3Bdr}
+          onClick={() => void saveC3Bdr()}
+        >
+          {savingC3Bdr ? "Salvando…" : "Salvar BDR IA"}
+        </button>
+      </section>
 
       <section className="panel" style={{ padding: "1rem", marginBottom: "1.25rem" }}>
         <h2 style={{ marginTop: 0 }}>Novo usuário de API</h2>
