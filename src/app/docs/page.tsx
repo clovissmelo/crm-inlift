@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { Metadata } from "next";
 import { ApiDocsCatalogTables } from "@/components/api-docs-catalog-tables";
 import { ApiDocsFieldList } from "@/components/api-docs-field-tip";
@@ -28,16 +27,13 @@ export default async function ApiDocsPage() {
   return (
     <main className="api-docs">
       <header className="api-docs-header">
-        <h1>API de integração 3C</h1>
+        <h1>API de integração</h1>
         <p className="muted">
           CRM Inlift · versão 1 · idioma português. Consumo via HTTPS com token Bearer gerado no Admin.
         </p>
         <p className="muted api-docs-hint">
           Passe o mouse sobre cada <strong>nome de campo</strong> para ver a explicação e, quando houver catálogo no
           banco, as <strong>opções atuais</strong> (id ou slug).
-        </p>
-        <p>
-          <Link href="/login">Entrar no CRM</Link>
         </p>
       </header>
 
