@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ApiPortalLoginForm } from "@/components/api-portal-login-form";
 import { getCurrentUser } from "@/lib/auth";
 import { userHasConsultaApiProfile } from "@/lib/integration-api/tokens";
+import { resolveLoginRedirect } from "@/lib/password-change-paths";
 import "@/app/login/login.css";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function ApiPortalLoginPage() {
   const user = await getCurrentUser();
   if (user && (await userHasConsultaApiProfile(user.id))) {
-    redirect("/api-portal" as Route);
+    redirect((await resolveLoginRedirect(user.id, { apiPortal: true })) as Route);
   }
 
   return (

@@ -15,7 +15,13 @@ export function AdminIntegrationApiPanel() {
   const [message, setMessage] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
   const [generatedPassword, setGeneratedPassword] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", token_label: "Produção", password: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    token_label: "Produção",
+    password: "",
+    force_password_change_on_login: true
+  });
   const [saving, setSaving] = useState(false);
   const [savingC3Bdr, setSavingC3Bdr] = useState(false);
 
@@ -81,7 +87,8 @@ export function AdminIntegrationApiPanel() {
         name: form.name,
         email: form.email,
         token_label: form.token_label,
-        ...(form.password.trim() ? { password: form.password.trim() } : {})
+        ...(form.password.trim() ? { password: form.password.trim() } : {}),
+        force_password_change_on_login: form.force_password_change_on_login
       })
     });
     const data = (await res.json().catch(() => ({}))) as {
@@ -97,7 +104,7 @@ export function AdminIntegrationApiPanel() {
     setNewToken(data.token ?? null);
     setGeneratedPassword(data.generated_password ?? null);
     setMessage("Usuário criado. Token consultável depois em «Ver token» ou em /integracao-api/acesso.");
-    setForm({ name: "", email: "", token_label: "Produção", password: "" });
+    setForm({ name: "", email: "", token_label: "Produção", password: "", force_password_change_on_login: true });
     setSaving(false);
     void load();
   }
@@ -235,6 +242,14 @@ export function AdminIntegrationApiPanel() {
               onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
               placeholder="Defina para a 3C acessar /integracao-api/acesso"
             />
+          </label>
+          <label className="label" style={{ gridColumn: "1 / -1", display: "flex", gap: "0.5rem", alignItems: "center" }}>
+            <input
+              type="checkbox"
+              checked={form.force_password_change_on_login}
+              onChange={(e) => setForm((f) => ({ ...f, force_password_change_on_login: e.target.checked }))}
+            />
+            Obrigar troca de senha no próximo login (recomendado se a senha for temporária)
           </label>
         </div>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void createUser()}>

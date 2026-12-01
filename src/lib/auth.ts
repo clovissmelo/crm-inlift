@@ -19,6 +19,7 @@ type SessionUserRow = {
   status: "active" | "inactive";
   api4com_extension: string | null;
   api4com_api_token: string | null;
+  must_change_password: boolean;
   created_at: string;
   last_access_at: string | null;
   expires_at: string;
@@ -40,6 +41,7 @@ function rowToUser(row: Omit<SessionUserRow, "expires_at">, roles: UserRole[]): 
     roles,
     api4com_extension: row.api4com_extension,
     has_api4com_api_token: Boolean(row.api4com_api_token?.trim()),
+    must_change_password: Boolean(row.must_change_password),
     created_at: row.created_at,
     last_access_at: row.last_access_at
   };
@@ -87,6 +89,7 @@ async function getSessionUser(): Promise<User | null> {
         users.status,
         users.api4com_extension,
         users.api4com_api_token,
+        users.must_change_password,
         users.created_at,
         users.last_access_at,
         sessions.expires_at
@@ -147,6 +150,19 @@ export async function loginWithPassword(email: string, password: string) {
 
 export async function hashPassword(password: string) {
   return bcrypt.hash(password, 12);
+}
+
+export async function setUserMustChangePassword(userId: number, must: boolean) {
+  await run("UPDATE users SET must_change_password = @must WHERE id = @id", { must, id: userId });
+}
+
+export async function updateUserPassword(userId: number, plainPassword: string, opts?: { forceChangeOnLogin?: boolean }) {
+  const passwordHash = await hashPassword(plainPassword);
+  const force = Boolean(opts?.forceChangeOnLogin);
+  await run(
+    "UPDATE users SET password_hash = @passwordHash, must_change_password = @must WHERE id = @id",
+    { passwordHash, must: force, id: userId }
+  );
 }
 
 export async function requireApiUser() {

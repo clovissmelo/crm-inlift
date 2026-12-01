@@ -18,6 +18,7 @@ type UserForm = {
   api4com_extension: string;
   api4com_api_token: string;
   api4com_sip_password: string;
+  force_password_change_on_login: boolean;
 };
 
 function formHasBdrRole(
@@ -39,7 +40,8 @@ const emptyForm = (): UserForm => ({
   access_profile_ids: [],
   api4com_extension: "",
   api4com_api_token: "",
-  api4com_sip_password: ""
+  api4com_sip_password: "",
+  force_password_change_on_login: false
 });
 
 export function UsersAdmin({ canDelete = false }: { canDelete?: boolean }) {
@@ -109,7 +111,8 @@ export function UsersAdmin({ canDelete = false }: { canDelete?: boolean }) {
       access_profile_ids: [...(user.access_profile_ids ?? [])],
       api4com_extension: user.api4com_extension ?? "",
       api4com_api_token: "",
-      api4com_sip_password: ""
+      api4com_sip_password: "",
+      force_password_change_on_login: Boolean(user.must_change_password)
     });
     setEditingHasApiToken(Boolean(user.has_api4com_api_token));
     setEditingHasSipPassword(Boolean(user.has_api4com_sip_password));
@@ -147,6 +150,7 @@ export function UsersAdmin({ canDelete = false }: { canDelete?: boolean }) {
       payload.api4com_sip_password = form.api4com_sip_password.trim();
     }
     if (form.password.trim()) payload.password = form.password;
+    payload.force_password_change_on_login = form.force_password_change_on_login;
 
     if (form.access_profile_ids.length === 0) {
       setError("Selecione ao menos um perfil de acesso.");
@@ -273,6 +277,14 @@ export function UsersAdmin({ canDelete = false }: { canDelete?: boolean }) {
                   onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
                   autoComplete="new-password"
                 />
+                <label className="label" style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginTop: 8 }}>
+                  <input
+                    type="checkbox"
+                    checked={form.force_password_change_on_login}
+                    onChange={(e) => setForm((f) => ({ ...f, force_password_change_on_login: e.target.checked }))}
+                  />
+                  Obrigar troca de senha no próximo login
+                </label>
                 <button
                   type="button"
                   className="btn"
@@ -297,8 +309,26 @@ export function UsersAdmin({ canDelete = false }: { canDelete?: boolean }) {
                 required
                 autoComplete="new-password"
               />
+              <label className="label" style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={form.force_password_change_on_login}
+                  onChange={(e) => setForm((f) => ({ ...f, force_password_change_on_login: e.target.checked }))}
+                />
+                Obrigar troca de senha no próximo login
+              </label>
             </div>
           )}
+          {editingId && !changingPassword ? (
+            <label className="label" style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "0.75rem" }}>
+              <input
+                type="checkbox"
+                checked={form.force_password_change_on_login}
+                onChange={(e) => setForm((f) => ({ ...f, force_password_change_on_login: e.target.checked }))}
+              />
+              Obrigar troca de senha no próximo login
+            </label>
+          ) : null}
           <div className="field">
             <label className="label">Situação</label>
             <select className="select" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as "active" | "inactive" }))}>

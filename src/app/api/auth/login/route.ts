@@ -1,5 +1,5 @@
 import { clearSession, loginWithPassword } from "@/lib/auth";
-import { postLoginPathForUser } from "@/lib/integration-api/login-redirect";
+import { resolveLoginRedirect } from "@/lib/password-change-paths";
 import { userHasConsultaApiProfile } from "@/lib/integration-api/tokens";
 import { loginSchema } from "@/lib/validators";
 
@@ -26,9 +26,10 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
-    return Response.json({ ok: true, redirect_to: "/api-portal" });
+    const redirectTo = await resolveLoginRedirect(result.userId, { apiPortal: true });
+    return Response.json({ ok: true, redirect_to: redirectTo });
   }
 
-  const redirectTo = await postLoginPathForUser(result.userId);
+  const redirectTo = await resolveLoginRedirect(result.userId);
   return Response.json({ ok: true, redirect_to: redirectTo });
 }

@@ -30,10 +30,11 @@ export async function POST(request: Request) {
   const data = parsed.data;
   const passwordHash = await hashPassword(data.password);
   try {
+    const mustChange = Boolean(data.force_password_change_on_login);
     const result = await run(
       `
-        INSERT INTO users (name, email, phone, status, password_hash, created_at)
-        VALUES (@name, @email, @phone, @status, @passwordHash, @createdAt)
+        INSERT INTO users (name, email, phone, status, password_hash, must_change_password, created_at)
+        VALUES (@name, @email, @phone, @status, @passwordHash, @mustChange, @createdAt)
       `,
       {
         name: data.name,
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
         phone: data.phone ?? null,
         status: data.status,
         passwordHash,
+        mustChange,
         createdAt: nowIso()
       }
     );

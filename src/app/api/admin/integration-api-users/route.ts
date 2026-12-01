@@ -10,7 +10,8 @@ const createSchema = z.object({
   name: z.string().trim().min(1),
   email: z.string().trim().email(),
   token_label: z.string().trim().optional(),
-  password: z.string().min(8).max(128).optional()
+  password: z.string().min(8).max(128).optional(),
+  force_password_change_on_login: z.boolean().optional()
 });
 
 export async function GET() {
@@ -39,7 +40,8 @@ export async function POST(request: Request) {
       email: parsed.data.email,
       tokenLabel: parsed.data.token_label,
       createdByUserId: user.id,
-      password: parsed.data.password
+      password: parsed.data.password,
+      forcePasswordChangeOnLogin: parsed.data.force_password_change_on_login
     });
     return Response.json(
       {

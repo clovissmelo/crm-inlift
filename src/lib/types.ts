@@ -22,6 +22,8 @@ export type User = {
   last_access_at: string | null;
   /** Perfis de acesso ao menu (Admin → Usuários). */
   access_profile_ids?: number[];
+  /** Admin exige nova senha no próximo acesso. */
+  must_change_password?: boolean;
 };
 
 export type Company = {

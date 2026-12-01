@@ -149,6 +149,8 @@ export async function createIntegrationApiUser(input: {
   tokenLabel?: string;
   /** Senha de login no CRM (opcional; se omitida, gera senha aleatória). */
   password?: string;
+  /** Obriga troca no primeiro acesso (padrão: true se a senha for gerada automaticamente). */
+  forcePasswordChangeOnLogin?: boolean;
 }): Promise<{ user: User; token: string; token_id: number; token_prefix: string; generated_password?: string }> {
   const profileId = await getConsultaApiProfileId();
   if (!profileId) throw new Error("Perfil Consulta de API não encontrado. Rode as migrações.");
@@ -162,13 +164,15 @@ export async function createIntegrationApiUser(input: {
     input.password?.trim() ||
     crypto.randomBytes(18).toString("base64url").replace(/[^a-zA-Z0-9]/g, "a") + "9Aa";
   const passwordHash = await hashPassword(plainPassword);
+  const mustChange =
+    input.forcePasswordChangeOnLogin ?? !Boolean(input.password?.trim());
   const createdAt = nowIso();
   const result = await run(
     `
-      INSERT INTO users (name, email, status, password_hash, created_at)
-      VALUES (@name, @email, 'active', @passwordHash, @createdAt)
+      INSERT INTO users (name, email, status, password_hash, must_change_password, created_at)
+      VALUES (@name, @email, 'active', @passwordHash, @mustChange, @createdAt)
     `,
-    { name: input.name.trim(), email: input.email.trim(), passwordHash, createdAt }
+    { name: input.name.trim(), email: input.email.trim(), passwordHash, mustChange, createdAt }
   );
   const userId = result.lastInsertRowid;
   if (!userId) throw new Error("Falha ao criar usuário de integração.");

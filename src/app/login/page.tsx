@@ -10,7 +10,7 @@ import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/login-form";
 import { getCurrentUser } from "@/lib/auth";
-import { postLoginPathForUser } from "@/lib/integration-api/login-redirect";
+import { resolveLoginRedirect } from "@/lib/password-change-paths";
 import "./login.css";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ const FEATURES = [
 
 export default async function LoginPage() {
   const user = await getCurrentUser();
-  if (user) redirect((await postLoginPathForUser(user.id)) as Route);
+  if (user) redirect((await resolveLoginRedirect(user.id)) as Route);
 
   return (
     <main className="login-page">

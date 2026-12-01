@@ -59,17 +59,22 @@ function userHasAccessProfileOrRole(data: {
   return (data.access_profile_ids?.length ?? 0) > 0 || (data.roles?.length ?? 0) > 0;
 }
 
-export const userCreateSchema = userBodySchema.refine(userHasAccessProfileOrRole, {
-  message: "Selecione ao menos um perfil de acesso.",
-  path: ["access_profile_ids"]
-});
+export const userCreateSchema = userBodySchema
+  .extend({
+    force_password_change_on_login: z.boolean().optional()
+  })
+  .refine(userHasAccessProfileOrRole, {
+    message: "Selecione ao menos um perfil de acesso.",
+    path: ["access_profile_ids"]
+  });
 
 export const userUpdateSchema = userBodySchema
   .partial()
   .extend({
     password: z.string().min(8).optional(),
     clear_api4com_api_token: z.boolean().optional(),
-    clear_api4com_sip_password: z.boolean().optional()
+    clear_api4com_sip_password: z.boolean().optional(),
+    force_password_change_on_login: z.boolean().optional()
   })
   .refine(
     (data) => {

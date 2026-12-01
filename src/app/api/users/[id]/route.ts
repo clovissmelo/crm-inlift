@@ -1,5 +1,5 @@
 import { deleteBlockedMessage, requireAdminApi } from "@/lib/admin";
-import { hashPassword, jsonUnauthorized, requireApiUser } from "@/lib/auth";
+import { jsonUnauthorized, requireApiUser, setUserMustChangePassword, updateUserPassword } from "@/lib/auth";
 import { get, run } from "@/lib/db";
 import { applyUserApi4comExtension } from "@/lib/api4com/user-extension";
 import { applyUserApi4comApiToken } from "@/lib/api4com/user-token";
@@ -41,9 +41,17 @@ export async function PATCH(request: Request, { params }: Params) {
   if (data.email) await run("UPDATE users SET email = @email WHERE id = @id", { email: data.email, id: userId });
   if (data.phone !== undefined) await run("UPDATE users SET phone = @phone WHERE id = @id", { phone: data.phone ?? null, id: userId });
   if (data.status) await run("UPDATE users SET status = @status WHERE id = @id", { status: data.status, id: userId });
+  if (data.force_password_change_on_login !== undefined && data.password === undefined) {
+    await setUserMustChangePassword(userId, data.force_password_change_on_login);
+  }
   if (data.password) {
-    const passwordHash = await hashPassword(data.password);
-    await run("UPDATE users SET password_hash = @passwordHash WHERE id = @id", { passwordHash, id: userId });
+    const force =
+      data.force_password_change_on_login === true
+        ? true
+        : data.force_password_change_on_login === false
+          ? false
+          : false;
+    await updateUserPassword(userId, data.password, { forceChangeOnLogin: force });
   }
   let roles = (await getUserById(userId))?.roles ?? [];
   if (data.access_profile_ids) {

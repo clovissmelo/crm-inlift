@@ -11,6 +11,7 @@ type UserRow = {
   api4com_extension: string | null;
   api4com_api_token: string | null;
   api4com_sip_password: string | null;
+  must_change_password?: boolean;
   created_at: string;
   last_access_at: string | null;
 };
