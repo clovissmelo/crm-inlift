@@ -37,6 +37,7 @@ import { isoToSpDateAndTime } from "@/lib/datetime";
 import { ApproachMinimalScheduleField } from "@/components/approach-minimal-schedule-field";
 import { ApproachNextStepField } from "@/components/approach-next-step-field";
 import {
+  defaultNextTypeForResult,
   shouldShowNextStepField,
   validateNextActionChoice,
   type ApproachNextActionKey
@@ -60,6 +61,8 @@ import {
   buildSimulatedRegisteredCallTimelineItem,
   type SimulatedClientTimelineItem
 } from "@/lib/simulation-client-timeline-preview";
+import { buildMeetingScheduledGroupMessage } from "@/lib/meeting-scheduled-whatsapp-message";
+import { WhatsAppShareModal } from "@/components/whatsapp-share-modal";
 
 type CallDetail = {
   id: number;
@@ -242,6 +245,7 @@ export function Api4comCallResultForm({
   const [personFieldsFromScript, setPersonFieldsFromScript] = useState(false);
   const [personFieldsEditing, setPersonFieldsEditing] = useState(false);
   const [simulationFeedback, setSimulationFeedback] = useState<string | null>(null);
+  const [waShareText, setWaShareText] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{
     commercial?: boolean;
     contact?: boolean;
@@ -848,8 +852,19 @@ export function Api4comCallResultForm({
   const showNextStepField = Boolean(selectedResult && shouldShowNextStepField(selectedResult));
   const showReturnSchedule =
     !showNextStepField && selectedResult?.require_schedule_return === true;
-  const showMeetingSchedule = !showNextStepField && selectedResult?.requires_meeting === true;
+  const isMeetingScheduledResult =
+    selectedResult?.slug === "reuniao_agendada" || selectedResult?.requires_meeting === true;
+  // Data/hora da reunião: no bloco de próximo passo, ou sozinha se o resultado “não exige complemento”.
+  const showMeetingSchedule =
+    isMeetingScheduledResult && !(showRegistrationSteps && showNextStepField)
+      ? true
+      : !showNextStepField && selectedResult?.requires_meeting === true;
   const spokeWithDecisionMaker = spokeWithDecisionMakerForChoice(contactLayerChoice);
+
+  useEffect(() => {
+    if (!selectedResult || !isMeetingScheduledResult) return;
+    setNextType("schedule_meeting");
+  }, [selectedResult, isMeetingScheduledResult, resultTypeId]);
 
   const nextDial = useMemo(() => {
     const s = ctx?.call_strategy?.suggested;
@@ -1112,10 +1127,74 @@ export function Api4comCallResultForm({
         err.nextSchedule = true;
         mark("Informe data e hora.");
       }
+    } else if (isMeetingScheduledResult && (!nextDate.trim() || !nextTime.trim())) {
+      err.nextSchedule = true;
+      mark("Informe data e hora da reunião.");
     }
 
     setFieldErrors(err);
     return msg;
+  }
+
+  async function resolveMeetingShareExtras(clientId: number | null): Promise<{
+    city: string | null;
+    uf: string | null;
+    email: string | null;
+  }> {
+    if (isSimulation) {
+      return {
+        city: "Florianópolis",
+        uf: "SC",
+        email: "contato@empresaexemplo.com.br"
+      };
+    }
+    if (!clientId) return { city: null, uf: null, email: null };
+    try {
+      const clientRes = await fetch(`/api/clients/${clientId}`);
+      if (!clientRes.ok) return { city: null, uf: null, email: null };
+      const detail = (await clientRes.json()) as {
+        client?: { city?: string | null; uf?: string | null };
+        contacts?: Array<{ id: number; email?: string | null }>;
+      };
+      const contacts = detail.contacts ?? [];
+      const preferred =
+        (call?.contact_id != null ? contacts.find((c) => c.id === call.contact_id) : null) ??
+        contacts.find((c) => c.email?.trim()) ??
+        contacts[0];
+      return {
+        city: detail.client?.city ?? null,
+        uf: detail.client?.uf ?? null,
+        email: preferred?.email?.trim() || null
+      };
+    } catch {
+      return { city: null, uf: null, email: null };
+    }
+  }
+
+  async function openMeetingWhatsAppShare() {
+    if (!call || !nextDate.trim() || !nextTime.trim()) return;
+    const extras = await resolveMeetingShareExtras(call.client_id);
+    const contactName =
+      contactedPersonName.trim() || call.contact_name?.trim() || null;
+    const text = buildMeetingScheduledGroupMessage({
+      productName: productDisplayName,
+      companyName: call.client_name,
+      city: extras.city,
+      uf: extras.uf,
+      contactName,
+      contactPhone: call.phone_dialed,
+      email: extras.email,
+      date: nextDate,
+      time: nextTime,
+      notes: notes.trim() || null
+    });
+    setWaShareText(text);
+  }
+
+  function finishAfterMeetingShare() {
+    setWaShareText(null);
+    onClose();
+    onCompleted();
   }
 
   async function saveRegistration(registrationStatus: "draft" | "final") {
@@ -1139,9 +1218,13 @@ export function Api4comCallResultForm({
     if (isSimulation && registrationStatus === "final") {
       const commercialRow = resultTypes.find((r) => String(r.id) === resultTypeId);
       const contactRow = contactTypes.find((c) => String(c.id) === contactOutcomeId);
+      const effectiveNextType =
+        isMeetingScheduledResult || nextType === "schedule_meeting"
+          ? ("schedule_meeting" as const)
+          : nextType;
       let nextScheduledAtIso: string | null = null;
       if (
-        (nextType === "schedule_return" || nextType === "schedule_meeting") &&
+        (effectiveNextType === "schedule_return" || effectiveNextType === "schedule_meeting") &&
         nextDate &&
         nextTime
       ) {
@@ -1159,7 +1242,7 @@ export function Api4comCallResultForm({
         notes: finalNotes || null,
         scriptFlowLog: call.script_flow_log,
         scriptBody: simulation?.scriptBody ?? null,
-        nextType,
+        nextType: effectiveNextType,
         nextScheduledAtIso,
         userName: "Simulação",
         occurredAt: call.ended_at ?? call.started_at ?? new Date().toISOString()
@@ -1167,13 +1250,20 @@ export function Api4comCallResultForm({
       simulation?.onRegistrationComplete?.(preview);
       setSimulationFeedback(null);
       setLoading(false);
+      if (isMeetingScheduledResult) {
+        await openMeetingWhatsAppShare();
+      }
       return;
     }
 
     const resolvedProductId = effectiveProductId ?? call.product_id;
 
+    const effectiveNextType: ApproachNextActionKey = isMeetingScheduledResult
+      ? "schedule_meeting"
+      : nextType;
+
     let next_action: Record<string, unknown> = { type: "none" };
-    if (nextType === "schedule_return" || nextType === "schedule_meeting") {
+    if (effectiveNextType === "schedule_return" || effectiveNextType === "schedule_meeting") {
       if (!nextDate || !nextTime) {
         setError("Informe data e hora.");
         setLoading(false);
@@ -1185,19 +1275,19 @@ export function Api4comCallResultForm({
         return;
       }
       next_action = {
-        type: nextType,
+        type: effectiveNextType,
         scheduled_at: spInputToIso(nextDate, nextTime),
         contact_id: call.contact_id,
         product_id: resolvedProductId,
         notes: null
       };
-    } else if (nextType === "pause" || nextType === "close") {
+    } else if (effectiveNextType === "pause" || effectiveNextType === "close") {
       if (!resolvedProductId) {
         setError("Produto não identificado para este registro.");
         setLoading(false);
         return;
       }
-      const kind = nextType === "pause" ? "pause" : "close";
+      const kind = effectiveNextType === "pause" ? "pause" : "close";
       const autoReason =
         reasonId ||
         String(closureReasons.find((r) => r.kind === kind)?.id ?? "");
@@ -1207,7 +1297,7 @@ export function Api4comCallResultForm({
         return;
       }
       next_action = {
-        type: nextType,
+        type: effectiveNextType,
         product_id: resolvedProductId,
         reason_id: Number(autoReason)
       };
@@ -1255,6 +1345,11 @@ export function Api4comCallResultForm({
       onClose();
       return;
     }
+    if (isMeetingScheduledResult) {
+      await openMeetingWhatsAppShare();
+      return;
+    }
+
     const noContactResult = selectedResult?.slug === "sem_contato";
     if (noContactResult && call.client_id) {
       const ctxRes = await fetch(`/api/api4com/calls/${call.id}/dial-context`);
@@ -1571,7 +1666,20 @@ export function Api4comCallResultForm({
             commercialId={resultTypeId}
             onCommercialChange={(id) => {
               setResultTypeId(id);
-              setFieldErrors((e) => ({ ...e, commercial: false }));
+              setFieldErrors((e) => ({ ...e, commercial: false, nextSchedule: false }));
+              const row = resultTypes.find((r) => String(r.id) === id);
+              if (row) {
+                const effective = resolveEffectiveBdrRules(row, attendanceRules);
+                setNextType(
+                  defaultNextTypeForResult({
+                    ...row,
+                    requires_meeting:
+                      effective.requires_meeting || row.slug === "reuniao_agendada",
+                    require_schedule_return: effective.require_schedule_return,
+                    allowed_next_actions: effective.allowed_next_actions
+                  })
+                );
+              }
               if (!resultLockedByIntegration) {
                 setContactLayerChoice(null);
                 setContactOutcomeId("");
@@ -1633,7 +1741,7 @@ export function Api4comCallResultForm({
               invalidSchedule={fieldErrors.nextSchedule}
             />
           ) : null}
-          {showRegistrationSteps && showMeetingSchedule ? (
+          {showMeetingSchedule ? (
             <ApproachMinimalScheduleField
               mode="meeting"
               nextDate={nextDate}
@@ -1665,7 +1773,7 @@ export function Api4comCallResultForm({
               invalidSchedule={fieldErrors.nextSchedule}
             />
           ) : null}
-          {!showRegistrationSteps ? (
+          {!showRegistrationSteps && !showMeetingSchedule ? (
             <p className="muted" style={{ fontSize: "0.8125rem" }}>
               Este resultado não exige complemento de registro — confirme para concluir a ligação.
             </p>
@@ -1685,7 +1793,23 @@ export function Api4comCallResultForm({
     </>
   );
 
-  return inner;
+  return (
+    <>
+      {inner}
+      <WhatsAppShareModal
+        open={waShareText != null}
+        title="Copiar para o WhatsApp"
+        text={waShareText ?? ""}
+        onClose={() => {
+          if (isSimulation) {
+            setWaShareText(null);
+            return;
+          }
+          finishAfterMeetingShare();
+        }}
+      />
+    </>
+  );
 }
 
 export function Api4comCallResultModal({

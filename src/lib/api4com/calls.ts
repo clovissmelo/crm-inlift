@@ -428,18 +428,46 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
     }
   }
 
+  // Preferir o mesmo caminho do webhook (completed + result_pending) para o complemento abrir na hora.
+  try {
+    const reconciled = await reconcileApi4comCallFromProvider(callId, userId, { force: true });
+    if (reconciled) return;
+  } catch {
+    /* fallback local abaixo */
+  }
+
+  const fresh = await getCallById(callId);
+  if (fresh?.ended_at) return;
+
+  const isWarmScreen = await callIsWarmScreenCall(callId, row.metadata_json);
   const now = nowIso();
+  const resultPending = !row.approach_id && !isWarmScreen;
+  if (resultPending) {
+    await ensureDialSessionRoot(callId);
+    await clearPendingOnSiblingCalls(callId);
+  }
+
   await run(
     `
       UPDATE api4com_calls SET
-        status = 'failed',
+        status = 'completed',
         ended_at = COALESCE(ended_at, @now),
-        error_message = COALESCE(NULLIF(error_message, ''), @msg),
+        result_pending = CASE WHEN @resultPending THEN true ELSE result_pending END,
+        hangup_cause_label = COALESCE(hangup_cause_label, @msg),
         updated_at = @now
-      WHERE id = @id AND user_id = @userId
+      WHERE id = @id AND user_id = @userId AND ended_at IS NULL
     `,
-    { id: callId, userId, now, msg: "Encerrada pelo usuário no discador." }
+    {
+      id: callId,
+      userId,
+      now,
+      resultPending,
+      msg: "Encerrada pelo usuário no discador."
+    }
   );
+
+  const { persistCallTechnicalResult } = await import("@/lib/api4com/persist-technical-result");
+  await persistCallTechnicalResult(callId);
 }
 
 export async function getCallDetailForUser(id: number, userId: number) {

@@ -126,8 +126,10 @@ export function FunilKanbanView({
     setProspeccaoStatsLoading(true);
     const params = new URLSearchParams();
     if (filters.product_id) params.set("product_id", filters.product_id);
-    if (filters.origin_bdr_user_id) params.set("origin_bdr_user_id", filters.origin_bdr_user_id);
-    else if (filters.owner_user_id) params.set("owner_user_id", filters.owner_user_id);
+    // BDR do funil = closer_user_id na UI; na fila de prospecção filtra clients.bdr_user_id.
+    const bdrForQueue =
+      filters.origin_bdr_user_id || filters.closer_user_id || filters.owner_user_id || "";
+    if (bdrForQueue) params.set("bdr_user_id", bdrForQueue);
     if (filters.temperature) params.set("temperature", filters.temperature);
     if (filters.city) params.set("city", filters.city);
     if (filters.uf) params.set("uf", filters.uf);
@@ -137,7 +139,15 @@ export function FunilKanbanView({
       setProspeccaoStats(data);
     }
     setProspeccaoStatsLoading(false);
-  }, [filters.product_id, filters.origin_bdr_user_id, filters.owner_user_id, filters.temperature, filters.city, filters.uf]);
+  }, [
+    filters.product_id,
+    filters.origin_bdr_user_id,
+    filters.closer_user_id,
+    filters.owner_user_id,
+    filters.temperature,
+    filters.city,
+    filters.uf
+  ]);
 
   const load = useCallback(async () => {
     setLoading(true);

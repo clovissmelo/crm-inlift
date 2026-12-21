@@ -13,6 +13,7 @@ import { Api4comWebphoneDock } from "@/components/api4com-webphone-dock";
 import { getLibwebphoneInstanceId, loadLibwebphoneScript } from "@/lib/api4com/load-libwebphone";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
 import { requestMicrophoneAccess } from "@/lib/api4com/request-microphone-access";
+import { emitCrmCallEnded } from "@/lib/api4com/call-ui-events";
 import {
   answerAllPendingApiLegs,
   answerApi4comIncomingLeg,
@@ -438,6 +439,25 @@ export function Api4comWebphoneProvider({
   );
 
   const disconnectRamal = useCallback(async () => {
+    syncActiveSipCall();
+    if (hasActiveSipCall || libwebphoneHasActiveSession(webphoneRef.current)) {
+      setDetail("Não é possível desconectar o ramal com ligação ativa. Desligue a chamada antes.");
+      setPanelOpen(true);
+      return;
+    }
+    try {
+      const res = await fetch("/api/api4com/calls/active");
+      if (res.ok) {
+        const data = (await res.json()) as { items?: Array<{ id: number }> };
+        if ((data.items?.length ?? 0) > 0) {
+          setDetail("Não é possível desconectar o ramal com ligação ativa no CRM. Desligue antes.");
+          setPanelOpen(true);
+          return;
+        }
+      }
+    } catch {
+      /* se a checagem falhar, ainda bloqueamos se houver SIP local */
+    }
     connectGenerationRef.current += 1;
     terminateAllLibwebphoneCalls(webphoneRef.current);
     teardownWebphone();
@@ -445,7 +465,7 @@ export function Api4comWebphoneProvider({
     setStatus("idle");
     setDetail("Ramal desconectado.");
     notifyRegistered(false);
-  }, [notifyRegistered, setDetail, teardownWebphone]);
+  }, [hasActiveSipCall, notifyRegistered, setDetail, syncActiveSipCall, teardownWebphone]);
 
   const endLocalSipCall = useCallback(() => {
     terminateAllLibwebphoneCalls(webphoneRef.current);
@@ -455,23 +475,36 @@ export function Api4comWebphoneProvider({
   const hangUpSipAndApiCall = useCallback(
     async (callRecordId?: number | null) => {
       endLocalSipCall();
-      if (callRecordId) {
+      let endedId = callRecordId ?? null;
+      if (!endedId) {
         try {
-          await fetch(`/api/api4com/calls/${callRecordId}/hangup`, { method: "POST" });
+          const res = await fetch("/api/api4com/calls/active");
+          if (res.ok) {
+            const data = (await res.json()) as { items?: Array<{ id: number }> };
+            endedId = data.items?.[0]?.id ?? null;
+          }
+        } catch {
+          /* segue só com SIP */
+        }
+      }
+      if (endedId) {
+        try {
+          await fetch(`/api/api4com/calls/${endedId}/hangup`, { method: "POST" });
         } catch {
           /* best-effort */
         }
       }
+      emitCrmCallEnded({ callRecordId: endedId });
     },
     [endLocalSipCall]
   );
 
   const recoverFromDialFailure = useCallback(
     async (callRecordId?: number | null) => {
+      // Só encerra a perna — não derruba o ramal (precisa continuar discando).
       await hangUpSipAndApiCall(callRecordId);
-      await disconnectRamal();
     },
-    [disconnectRamal, hangUpSipAndApiCall]
+    [hangUpSipAndApiCall]
   );
 
   const toggleMicrophoneMuted = useCallback(() => {
@@ -521,23 +554,30 @@ export function Api4comWebphoneProvider({
     sipWasActiveRef.current = false;
     let cancelled = false;
     void (async () => {
-      for (let attempt = 0; attempt < 6 && !cancelled; attempt += 1) {
+      for (let attempt = 0; attempt < 8 && !cancelled; attempt += 1) {
         try {
           const res = await fetch("/api/api4com/calls/active");
           if (!res.ok || cancelled) return;
           const data = (await res.json()) as { items?: Array<{ id: number }> };
           const callId = data.items?.[0]?.id;
-          if (!callId) return;
+          if (!callId) {
+            emitCrmCallEnded({});
+            return;
+          }
           const syncRes = await fetch(`/api/api4com/calls/${callId}/sync`, { method: "POST" });
           if (syncRes.ok) {
             const syncData = (await syncRes.json()) as { ended?: boolean };
-            if (syncData.ended) return;
+            if (syncData.ended) {
+              emitCrmCallEnded({ callRecordId: callId });
+              return;
+            }
           }
         } catch {
           /* a próxima tentativa consulta de novo */
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        await new Promise((resolve) => window.setTimeout(resolve, attempt === 0 ? 200 : 400));
       }
+      emitCrmCallEnded({});
     })();
     return () => {
       cancelled = true;

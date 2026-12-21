@@ -377,7 +377,10 @@ function buildKanbanFilters(filters: KanbanFilters) {
     params.ownerId = filters.owner_user_id;
   }
   if (filters.closer_user_id) {
-    where.push("o.closer_user_id = @closerId");
+    // No funil aberto, "BDR" = responsável/origem/fechamento — não só closer (quase sempre nulo).
+    where.push(
+      "(o.closer_user_id = @closerId OR o.owner_user_id = @closerId OR o.origin_bdr_user_id = @closerId)"
+    );
     params.closerId = filters.closer_user_id;
   }
   if (filters.temperature) {

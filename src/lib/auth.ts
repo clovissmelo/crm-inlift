@@ -70,7 +70,15 @@ export async function clearSession() {
   if (token) {
     await run("DELETE FROM sessions WHERE token = @token", { token });
   }
-  cookieStore.delete(SESSION_COOKIE);
+  // Mesmos atributos do set — delete() sozinho pode deixar o cookie vivo no browser.
+  cookieStore.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: new Date(0),
+    maxAge: 0
+  });
 }
 
 async function getSessionUser(): Promise<User | null> {

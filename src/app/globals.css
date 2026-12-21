@@ -738,8 +738,8 @@ a.app-text-link:hover {
 }
 
 .lead-gen-params-flow {
-  grid-column: 1 / -1;
-  max-width: 28rem;
+  min-width: 0;
+  max-width: 22rem;
 }
 
 .lead-gen-params-region {

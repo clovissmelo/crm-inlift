@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Api4comWebphoneProvider, useApi4comWebphone } from "@/components/api4com-webphone-provider";
 import { CallSessionSidePanel, type CallSessionPanelMode } from "@/components/call-session-side-panel";
 import { type ActiveCallForScript } from "@/components/call-script-guide-panel";
+import { subscribeCrmCallEnded } from "@/lib/api4com/call-ui-events";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
 import { tryAutoRegisterApi4comCall } from "@/lib/api4com/auto-register-call";
 import { pickCallScriptBody } from "@/lib/pick-call-script";
@@ -39,16 +40,34 @@ type Api4comSession = {
 
 const Api4comContext = createContext<Api4comSession | null>(null);
 
-/** Quando o CRM encerra a ligação e a perna SIP fica presa, derruba o áudio local. */
+/** Quando o CRM encerra a ligação e a perna SIP fica presa, derruba o áudio local.
+ *  Se o ramal cair no meio da ligação, tenta reconectar sem derrubar o fluxo. */
 function SipSessionFollowsCrmCall({ activeCallId }: { activeCallId: number | null }) {
   const webphone = useApi4comWebphone();
   const previousCallIdRef = useRef<number | null>(null);
+  const reconnectingRef = useRef(false);
 
   useEffect(() => {
     const previous = previousCallIdRef.current;
     previousCallIdRef.current = activeCallId;
     if (previous != null && activeCallId == null) webphone?.endLocalSipCall();
   }, [activeCallId, webphone]);
+
+  useEffect(() => {
+    if (activeCallId == null || !webphone) return;
+    if (webphone.status === "registered" || webphone.status === "connecting" || webphone.status === "loading") {
+      return;
+    }
+    if (webphone.status === "needs_config") return;
+    if (reconnectingRef.current) return;
+    reconnectingRef.current = true;
+    void webphone
+      .ensureRegistered({ openPanel: false })
+      .catch(() => null)
+      .finally(() => {
+        reconnectingRef.current = false;
+      });
+  }, [activeCallId, webphone, webphone?.status]);
 
   return null;
 }
@@ -74,6 +93,10 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   const [callScriptReady, setCallScriptReady] = useState(false);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [resultCallId, setResultCallId] = useState<number | null>(null);
+  const activeCallRef = useRef<ActiveCallForScript | null>(null);
+  activeCallRef.current = activeCall;
+  /** Evita fechar o complemento antes do /pending refletir o hangup. */
+  const holdResultCallIdRef = useRef<number | null>(null);
 
   const refreshPending = useCallback(async () => {
     if (!canDial) return;
@@ -127,16 +150,57 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   useEffect(() => {
     if (!canDial) return;
     void refreshPending();
-    const t = window.setInterval(() => void refreshPending(), 4000);
+    const t = window.setInterval(() => void refreshPending(), activeCall ? 2000 : 4000);
     return () => window.clearInterval(t);
-  }, [canDial, refreshPending]);
+  }, [canDial, refreshPending, activeCall]);
 
   useEffect(() => {
     if (!canDial) return;
     void refreshActiveCall();
-    const t = window.setInterval(() => void refreshActiveCall(), 1500);
+    const t = window.setInterval(() => void refreshActiveCall(), activeCall ? 500 : 1500);
     return () => window.clearInterval(t);
-  }, [canDial, refreshActiveCall]);
+  }, [canDial, refreshActiveCall, activeCall]);
+
+  const settleEndedCall = useCallback(
+    async (callId: number) => {
+      holdResultCallIdRef.current = callId;
+      setResultCallId(callId);
+      setPanelCollapsed(false);
+      try {
+        const settleRes = await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
+        if (settleRes.ok) {
+          const data = (await settleRes.json()) as { requires_complement?: boolean; registered?: boolean };
+          if (data.registered || !data.requires_complement) {
+            autoOpenedRef.current.add(callId);
+            holdResultCallIdRef.current = null;
+            setResultCallId(null);
+            setPanelCollapsed(true);
+            void refreshPending();
+            return;
+          }
+        }
+      } catch {
+        /* mantém complemento aberto */
+      }
+      await refreshPending();
+    },
+    [refreshPending]
+  );
+
+  useEffect(() => {
+    if (!canDial) return;
+    return subscribeCrmCallEnded(({ callRecordId }) => {
+      const endedId = callRecordId ?? activeCallRef.current?.id ?? null;
+      void (async () => {
+        await refreshActiveCall();
+        if (endedId != null) {
+          await settleEndedCall(endedId);
+        } else {
+          await refreshPending();
+        }
+      })();
+    });
+  }, [canDial, refreshActiveCall, refreshPending, settleEndedCall]);
 
   useEffect(() => {
     if (!activeCall) {
@@ -206,6 +270,12 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   useEffect(() => {
     if (resultCallId == null) return;
     if (activeCall?.id === resultCallId) return;
+    if (holdResultCallIdRef.current === resultCallId) {
+      if (pending.some((p) => p.id === resultCallId)) {
+        holdResultCallIdRef.current = null;
+      }
+      return;
+    }
     if (!pending.some((p) => p.id === resultCallId)) {
       setResultCallId(null);
     }
@@ -245,7 +315,7 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   const showSidePanel =
     canDial &&
     panelMode != null &&
-    (onWarmScreenPage || panelMode === "script" || onProspeccaoPage);
+    (onWarmScreenPage || panelMode === "script" || panelMode === "result" || onProspeccaoPage);
 
   function closeResultPanel() {
     if (resultCallId != null) autoOpenedRef.current.add(resultCallId);

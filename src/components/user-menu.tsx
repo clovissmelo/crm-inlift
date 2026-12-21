@@ -2,7 +2,6 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { User } from "@/lib/types";
 
@@ -12,21 +11,27 @@ function displayFirstName(name: string): string {
 
 export function UserMenu({ user }: { user: User }) {
   const [open, setOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const router = useRouter();
 
   useEffect(() => {
-    function onDocClick(e: MouseEvent) {
+    function onDocPointerDown(e: PointerEvent) {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     }
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    document.addEventListener("pointerdown", onDocPointerDown);
+    return () => document.removeEventListener("pointerdown", onDocPointerDown);
   }, []);
 
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    } catch {
+      /* segue para o login mesmo se a rede falhar */
+    }
+    setOpen(false);
+    window.location.assign("/login");
   }
 
   return (
@@ -49,8 +54,8 @@ export function UserMenu({ user }: { user: User }) {
           <Link href={"/meu-telefone" as Route} role="menuitem" onClick={() => setOpen(false)}>
             Meu telefone
           </Link>
-          <button type="button" role="menuitem" onClick={logout}>
-            Sair do sistema
+          <button type="button" role="menuitem" disabled={loggingOut} onClick={() => void logout()}>
+            {loggingOut ? "Saindo…" : "Sair do sistema"}
           </button>
         </div>
       ) : null}

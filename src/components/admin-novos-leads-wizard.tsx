@@ -1074,30 +1074,29 @@ export function AdminNovosLeadsWizard() {
           </div>
           <div className="field">
             <label className="label">Produto (opcional)</label>
-              <select
-                className="input"
-                value={productId}
-                onChange={(e) => {
-                  e.stopPropagation();
-                  setProductId(e.target.value ? Number(e.target.value) : "");
-                }}
-              >
-                <option value="">—</option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+            <select
+              className="input"
+              value={productId}
+              onChange={(e) => {
+                e.stopPropagation();
+                setProductId(e.target.value ? Number(e.target.value) : "");
+              }}
+            >
+              <option value="">—</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
           </div>
-          {productId !== "" && flowPreview ? (
-            <div className="lead-gen-params-flow">
-              <LeadGenFlowField preview={flowPreview} />
-            </div>
-          ) : null}
           <div className="field">
             <label className="label">BDR responsável</label>
-            <select className="input" value={bdrUserId} onChange={(e) => setBdrUserId(e.target.value ? Number(e.target.value) : "")}>
+            <select
+              className="input"
+              value={bdrUserId}
+              onChange={(e) => setBdrUserId(e.target.value ? Number(e.target.value) : "")}
+            >
               <option value="">Sem responsável</option>
               {bdrs.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -1106,6 +1105,11 @@ export function AdminNovosLeadsWizard() {
               ))}
             </select>
           </div>
+          {productId !== "" && flowPreview ? (
+            <div className="lead-gen-params-flow">
+              <LeadGenFlowField preview={flowPreview} />
+            </div>
+          ) : null}
         </div>
 
         <div className="lead-gen-form-section lead-gen-params-region">

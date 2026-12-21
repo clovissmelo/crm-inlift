@@ -124,7 +124,10 @@ export function resolveEffectiveBdrRules(
     ask_decision_maker: catalog.ask_decision_maker,
     allowed_next_actions: catalog.allowed_next_actions,
     requires_non_none_next: catalog.requires_non_none_next,
-    requires_meeting: catalog.requires_meeting || enforced.requires_meeting,
+    requires_meeting:
+      catalog.requires_meeting ||
+      enforced.requires_meeting ||
+      commercial.slug === "reuniao_agendada",
     mark_phone_verified: catalog.mark_phone_verified || enforced.mark_phone_verified,
     slug: commercial.slug,
     lead_qualification: commercial.lead_qualification ?? null

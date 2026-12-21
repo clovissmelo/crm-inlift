@@ -316,7 +316,8 @@ export function Api4comWebphoneDock({
               <button
                 type="button"
                 className="btn btn-sm api4com-webphone-disconnect-btn"
-                disabled={connecting}
+                disabled={connecting || callActive || hangingUp || testDialing}
+                title={callActive ? "Desligue a ligação antes de desconectar o ramal" : undefined}
                 onClick={onDisconnect}
               >
                 <PhoneOff size={16} aria-hidden />
