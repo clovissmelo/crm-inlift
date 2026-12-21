@@ -34,8 +34,9 @@ export function loadLibwebphoneScript(): Promise<void> {
   return loadPromise;
 }
 
-export function getLibwebphoneInstanceId(): string {
-  const key = "crm-inlift-libwebphone-instance-id";
+export function getLibwebphoneInstanceId(extension?: string | null): string {
+  const ramal = extension?.trim() || "default";
+  const key = `crm-inlift-libwebphone-instance-id:${ramal}`;
   try {
     const stored = localStorage.getItem(key);
     if (stored) return stored;
@@ -43,6 +44,6 @@ export function getLibwebphoneInstanceId(): string {
     localStorage.setItem(key, id);
     return id;
   } catch {
-    return "crm-inlift-webphone";
+    return `crm-inlift-webphone-${ramal}`;
   }
 }

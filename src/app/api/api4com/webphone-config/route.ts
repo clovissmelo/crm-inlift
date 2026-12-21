@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   }
 
   const result = await resolveApi4comWebphoneConfigForSession(user, targetUserId);
-  if ("error" in result) {
+  if ("status" in result) {
     return Response.json({ error: result.error }, { status: result.status });
   }
 

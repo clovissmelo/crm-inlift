@@ -2,12 +2,18 @@ import { get, run } from "@/lib/db";
 import { encryptSecret, decryptSecret } from "@/lib/token-crypto";
 import type { UserRole } from "@/lib/types";
 
+function looksEncryptedSecret(value: string): boolean {
+  return value.length >= 40 && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
 function readStoredSecret(raw: string | null | undefined): string | null {
   const t = raw?.trim();
   if (!t) return null;
   try {
     return decryptSecret(t);
   } catch {
+    // Ciphertext that failed to decrypt must not be sent as the SIP password.
+    if (looksEncryptedSecret(t)) return null;
     return t;
   }
 }

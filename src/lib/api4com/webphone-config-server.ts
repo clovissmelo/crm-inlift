@@ -1,7 +1,13 @@
+import { fetchLiveSipCredentials } from "@/lib/api4com/live-sip-credentials";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
 import { getApi4comSipDomain } from "@/lib/api4com/sip-domain";
-import { getUserApi4comSipPasswordDecrypted } from "@/lib/api4com/user-sip-password";
+import { normalizeSipDomain } from "@/lib/api4com/sip-domain-shared";
+import {
+  applyUserApi4comSipPassword,
+  getUserApi4comSipPasswordDecrypted
+} from "@/lib/api4com/user-sip-password";
 import { get } from "@/lib/db";
+import { getUserById } from "@/lib/users";
 import type { User } from "@/lib/types";
 
 export type Api4comWebphoneConfigResult = {
@@ -12,6 +18,7 @@ export type Api4comWebphoneConfigResult = {
   target_user_id: number;
   target_user_name: string | null;
   sip_password?: string;
+  error?: string;
 };
 
 export async function resolveApi4comWebphoneConfigForSession(
@@ -37,9 +44,32 @@ export async function resolveApi4comWebphoneConfigForSession(
     return { error: "Usuário não encontrado ou inativo.", status: 404 };
   }
 
-  const domain = await getApi4comSipDomain();
+  let domain = await getApi4comSipDomain();
   const extension = normalizeApi4comExtension(row.api4com_extension ?? "");
-  const sipPassword = await getUserApi4comSipPasswordDecrypted(targetUserId);
+  let sipPassword = await getUserApi4comSipPasswordDecrypted(targetUserId);
+
+  if (extension) {
+    const live = await fetchLiveSipCredentials({
+      sessionUser,
+      targetUserId,
+      extension
+    });
+    if (live && "mismatch" in live) {
+      return { error: live.mismatch, status: 409 };
+    }
+    if (live) {
+      if (live.domain) domain = normalizeSipDomain(live.domain);
+      if (live.password && live.password !== sipPassword) {
+        sipPassword = live.password;
+        const target = await getUserById(targetUserId);
+        if (target?.roles.includes("bdr")) {
+          await applyUserApi4comSipPassword(targetUserId, target.roles, live.password);
+        }
+      } else if (live.password) {
+        sipPassword = live.password;
+      }
+    }
+  }
 
   const missing: Api4comWebphoneConfigResult["missing"] = [];
   if (!domain) missing.push("domain");

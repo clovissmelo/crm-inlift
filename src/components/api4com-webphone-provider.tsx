@@ -107,8 +107,18 @@ export function Api4comWebphoneProvider({
   const webphoneRef = useRef<LibWebphoneInstance | null>(null);
   const isMicMutedRef = useRef(false);
   const registeredRef = useRef(false);
-  const waitersRef = useRef<Array<(ok: boolean) => void>>([]);
+  const registeredUserIdRef = useRef<number | null>(null);
+  const registeredExtensionRef = useRef<string | null>(null);
+  const lastTargetUserIdRef = useRef<number | null>(null);
+  const connectGenerationRef = useRef(0);
+  const registrationFailedRef = useRef(false);
+  const statusDetailRef = useRef<string | null>(null);
   const dialAssistTimerRef = useRef<number | null>(null);
+
+  const setDetail = useCallback((detail: string | null) => {
+    statusDetailRef.current = detail;
+    setStatusDetail(detail);
+  }, []);
 
   useEffect(() => {
     isMicMutedRef.current = isMicMuted;
@@ -116,7 +126,15 @@ export function Api4comWebphoneProvider({
 
   const notifyRegistered = useCallback((ok: boolean) => {
     registeredRef.current = ok;
-    waitersRef.current.splice(0).forEach((fn) => fn(ok));
+    if (ok) registrationFailedRef.current = false;
+  }, []);
+
+  const userAgentRegistered = useCallback(() => {
+    try {
+      return Boolean(webphoneRef.current?.getUserAgent?.()?.isRegistered?.());
+    } catch {
+      return false;
+    }
   }, []);
 
   const syncActiveSipCall = useCallback(() => {
@@ -128,6 +146,8 @@ export function Api4comWebphoneProvider({
     terminateAllLibwebphoneCalls(wp);
     webphoneRef.current = null;
     registeredRef.current = false;
+    registeredUserIdRef.current = null;
+    registeredExtensionRef.current = null;
     setRegisteredUserId(null);
     setRegisteredExtension(null);
     setHasActiveSipCall(false);
@@ -145,24 +165,35 @@ export function Api4comWebphoneProvider({
     (wp: LibWebphoneInstance) => {
       wp.on("userAgent.registration.registered", () => {
         setStatus("registered");
-        setStatusDetail(null);
+        setDetail(null);
         notifyRegistered(true);
       });
-      wp.on("userAgent.registration.failed", () => {
+      wp.on("userAgent.registration.failed", (_lwp: LibWebphoneInstance, _ua: unknown, event: unknown) => {
+        const cause =
+          event && typeof event === "object" && "cause" in event
+            ? String((event as { cause?: unknown }).cause ?? "").trim()
+            : "";
+        registrationFailedRef.current = true;
         setStatus("error");
-        setStatusDetail("Registro SIP recusado. Confira ramal, senha e domínio.");
+        setDetail(
+          cause
+            ? `Registro SIP recusado (${cause}). Confira ramal, senha e domínio.`
+            : "Registro SIP recusado. Confira ramal, senha e domínio."
+        );
         notifyRegistered(false);
       });
       wp.on("userAgent.registration.unregistered", () => {
         if (registeredRef.current) {
           setStatus("idle");
-          setStatusDetail("Ramal desconectado.");
+          setDetail("Ramal desconectado.");
         }
         notifyRegistered(false);
       });
       wp.on("userAgent.disconnected", () => {
-        setStatus("error");
-        setStatusDetail("Conexão WebSocket com a API4COM caiu.");
+        if (registeredRef.current || !registrationFailedRef.current) {
+          setStatus("error");
+          setDetail("Conexão WebSocket com a API4COM caiu.");
+        }
         notifyRegistered(false);
       });
       const onIncomingLeg = (_lwp: LibWebphoneInstance, currentCall: LibWebphoneInstance) => {
@@ -181,34 +212,59 @@ export function Api4comWebphoneProvider({
       });
       wp.on("callList.calls.changed", () => syncActiveSipCall());
     },
-    [notifyRegistered, syncActiveSipCall]
+    [notifyRegistered, setDetail, syncActiveSipCall]
   );
 
-  const waitUntilRegistered = useCallback((timeoutMs: number) => {
-    if (registeredRef.current) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
-      const timer = window.setTimeout(() => {
-        resolve(false);
-      }, timeoutMs);
-      waitersRef.current.push((ok) => {
-        window.clearTimeout(timer);
-        resolve(ok);
+  const waitUntilRegistered = useCallback(
+    (timeoutMs: number, generation: number) => {
+      if (registeredRef.current || userAgentRegistered()) {
+        registeredRef.current = true;
+        return Promise.resolve(true);
+      }
+      return new Promise<boolean>((resolve) => {
+        const started = Date.now();
+        const tick = () => {
+          if (generation !== connectGenerationRef.current) {
+            resolve(false);
+            return;
+          }
+          if (registeredRef.current || userAgentRegistered()) {
+            registeredRef.current = true;
+            resolve(true);
+            return;
+          }
+          if (registrationFailedRef.current) {
+            resolve(false);
+            return;
+          }
+          if (Date.now() - started >= timeoutMs) {
+            resolve(false);
+            return;
+          }
+          window.setTimeout(tick, 200);
+        };
+        tick();
       });
-    });
-  }, []);
+    },
+    [userAgentRegistered]
+  );
 
   const connectForUser = useCallback(
     async (targetUserId: number): Promise<boolean> => {
       if (!canDial) return false;
+      const generation = ++connectGenerationRef.current;
+      lastTargetUserIdRef.current = targetUserId;
+      registrationFailedRef.current = false;
       setConnecting(true);
       setStatus("loading");
-      setStatusDetail(null);
+      setDetail(null);
 
       try {
         const mic = await requestMicrophoneAccess();
+        if (generation !== connectGenerationRef.current) return false;
         if (!mic.ok) {
           setStatus("error");
-          setStatusDetail(mic.message);
+          setDetail(mic.message);
           return false;
         }
 
@@ -216,9 +272,10 @@ export function Api4comWebphoneProvider({
           `/api/api4com/webphone-config${targetUserId !== user.id ? `?user_id=${targetUserId}` : ""}`
         );
         const data = (await res.json()) as WebphoneConfigResponse;
+        if (generation !== connectGenerationRef.current) return false;
         if (!res.ok) {
           setStatus("error");
-          setStatusDetail(data.error ?? "Não foi possível carregar credenciais SIP.");
+          setDetail(data.error ?? "Não foi possível carregar credenciais SIP.");
           return false;
         }
 
@@ -226,14 +283,15 @@ export function Api4comWebphoneProvider({
 
         if (!data.ok) {
           setStatus("needs_config");
-          setStatusDetail(missingConfigMessage(data.missing));
+          setDetail(missingConfigMessage(data.missing));
           return false;
         }
 
         if (
           registeredRef.current &&
-          registeredUserId === data.target_user_id &&
-          registeredExtension === data.extension
+          registeredUserIdRef.current === data.target_user_id &&
+          registeredExtensionRef.current === data.extension &&
+          userAgentRegistered()
         ) {
           setStatus("registered");
           return true;
@@ -241,10 +299,13 @@ export function Api4comWebphoneProvider({
 
         teardownWebphone();
         setStatus("connecting");
+        registeredUserIdRef.current = data.target_user_id;
+        registeredExtensionRef.current = data.extension;
         setRegisteredUserId(data.target_user_id);
         setRegisteredExtension(data.extension);
 
         await loadLibwebphoneScript();
+        if (generation !== connectGenerationRef.current) return false;
         const domain = data.domain!;
         const wp = new window.libwebphone!({
           dialpad: { enabled: false },
@@ -274,7 +335,7 @@ export function Api4comWebphoneProvider({
               realm: domain
             },
             user_agent: {
-              instance_id: getLibwebphoneInstanceId(),
+              instance_id: getLibwebphoneInstanceId(data.extension),
               no_answer_timeout: 30,
               register: true,
               register_expires: 600,
@@ -287,33 +348,52 @@ export function Api4comWebphoneProvider({
         bindWebphoneEvents(wp);
 
         const ua = wp.getUserAgent?.();
-        ua?.start?.();
+        if (!ua?.isStarted?.()) ua?.start?.();
 
-        const ok = await waitUntilRegistered(45000);
+        const ok = await waitUntilRegistered(45000, generation);
+        if (generation !== connectGenerationRef.current) return false;
         if (!ok) {
-          setStatus("error");
-          setStatusDetail("Tempo esgotado aguardando registro SIP. Verifique credenciais e microfone.");
+          const connected = Boolean(ua?.isConnected?.());
+          if (!registrationFailedRef.current) {
+            setStatus("error");
+            setDetail(
+              connected
+                ? "O ramal conectou, mas o registro SIP não foi aceito. Confira a senha SIP deste ramal no portal API4COM."
+                : "Não foi possível conectar o ramal na API4COM. Feche a extensão Webphone do Chrome e tente de novo."
+            );
+          }
           notifyRegistered(false);
+          teardownWebphone();
+          setRegisteredUserId(data.target_user_id);
+          setRegisteredExtension(data.extension);
           return false;
         }
+        setStatus("registered");
+        setDetail(null);
+        registeredUserIdRef.current = data.target_user_id;
+        registeredExtensionRef.current = data.extension;
+        setRegisteredUserId(data.target_user_id);
+        setRegisteredExtension(data.extension);
         return true;
       } catch (e) {
+        if (generation !== connectGenerationRef.current) return false;
         setStatus("error");
-        setStatusDetail(e instanceof Error ? e.message : "Erro ao conectar telefonia.");
+        setDetail(e instanceof Error ? e.message : "Erro ao conectar telefonia.");
         notifyRegistered(false);
+        teardownWebphone();
         return false;
       } finally {
-        setConnecting(false);
+        if (generation === connectGenerationRef.current) setConnecting(false);
       }
     },
     [
       bindWebphoneEvents,
       canDial,
       notifyRegistered,
-      registeredExtension,
-      registeredUserId,
+      setDetail,
       teardownWebphone,
       user.id,
+      userAgentRegistered,
       waitUntilRegistered
     ]
   );
@@ -324,13 +404,17 @@ export function Api4comWebphoneProvider({
       const shouldOpen = opts?.openPanel !== false;
       if (shouldOpen) setPanelOpen(true);
 
-      if (registeredRef.current && registeredUserId === targetUserId) {
+      if (
+        registeredRef.current &&
+        registeredUserIdRef.current === targetUserId &&
+        userAgentRegistered()
+      ) {
         return true;
       }
 
       return connectForUser(targetUserId);
     },
-    [connectForUser, registeredUserId, user.id]
+    [connectForUser, user.id, userAgentRegistered]
   );
 
   const prepareForApiDial = useCallback(
@@ -350,13 +434,14 @@ export function Api4comWebphoneProvider({
   );
 
   const disconnectRamal = useCallback(async () => {
+    connectGenerationRef.current += 1;
     terminateAllLibwebphoneCalls(webphoneRef.current);
     teardownWebphone();
     setPanelOpen(false);
     setStatus("idle");
-    setStatusDetail("Ramal desconectado.");
+    setDetail("Ramal desconectado.");
     notifyRegistered(false);
-  }, [notifyRegistered, teardownWebphone]);
+  }, [notifyRegistered, setDetail, teardownWebphone]);
 
   const hangUpSipAndApiCall = useCallback(
     async (callRecordId?: number | null) => {
@@ -460,9 +545,11 @@ export function Api4comWebphoneProvider({
         extension={registeredExtension}
         targetUserName={targetUserName}
         connecting={connecting}
-        dialUserId={registeredUserId ?? user.id}
+        dialUserId={registeredUserId ?? lastTargetUserIdRef.current ?? user.id}
         onPrepareForDial={(uid) => prepareForApiDial({ userId: uid, openPanel: false })}
-        onConnect={() => void connectForUser(registeredUserId ?? user.id)}
+        onConnect={() =>
+          void connectForUser(lastTargetUserIdRef.current ?? registeredUserId ?? user.id)
+        }
         hasActiveSipCall={hasActiveSipCall}
         onHangUp={(callRecordId) => hangUpSipAndApiCall(callRecordId)}
         onRecoverFromDialFailure={(callRecordId) => hangUpSipAndApiCall(callRecordId)}
