@@ -260,6 +260,7 @@ export function AdminNovosLeadsCityPicker({
   }, [productId, visibleCodesKey, visibleCodes]);
 
   const toggleCity = (m: GeoMunicipality, on: boolean) => {
+    if (on) onAllCitiesChange(false);
     const nextIbge = new Set(checkedIbge);
     if (on) nextIbge.add(m.ibge_code);
     else nextIbge.delete(m.ibge_code);
@@ -268,11 +269,30 @@ export function AdminNovosLeadsCityPicker({
   };
 
   const toggleZone = (zoneId: number, on: boolean) => {
+    if (on) onAllCitiesChange(false);
     const next = new Set(checkedZoneIds);
     if (on) next.add(zoneId);
     else next.delete(zoneId);
     setCheckedZoneIds(next);
   };
+
+  const allZonesSelected =
+    (geo?.zones.length ?? 0) > 0 && (geo?.zones.every((z) => checkedZoneIds.has(z.id)) ?? false);
+  const allCitiesInScopeSelected =
+    citiesInScope.length > 0 && citiesInScope.every((c) => checkedIbge.has(c.ibge_code));
+
+  function toggleAllZones(on: boolean) {
+    if (!geo) return;
+    if (on) onAllCitiesChange(false);
+    setCheckedZoneIds(on ? new Set(geo.zones.map((z) => z.id)) : new Set());
+  }
+
+  function toggleAllCities(on: boolean) {
+    if (on) onAllCitiesChange(false);
+    const next = on ? new Set(citiesInScope.map((c) => c.ibge_code)) : new Set<number>();
+    setCheckedIbge(next);
+    emitSelection(next, geo, checkedZoneIds);
+  }
 
   function clearManualSelection() {
     setCheckedIbge(new Set());
@@ -375,6 +395,15 @@ export function AdminNovosLeadsCityPicker({
                 disabled={disabled || zoneDisabled}
                 onChange={(e) => setZoneFilter(e.target.value)}
               />
+              <label className="lead-geo-all-uf">
+                <input
+                  type="checkbox"
+                  checked={allZonesSelected}
+                  disabled={disabled || zoneDisabled || (geo?.zones.length ?? 0) === 0}
+                  onChange={(e) => toggleAllZones(e.target.checked)}
+                />
+                <span>Todas as zonas ({geo?.zones.length ?? 0})</span>
+              </label>
               {checkedZoneIds.size === 0 ? (
                 <p className="muted lead-geo-ind-hint">Nenhuma zona marcada — todas as cidades da UF.</p>
               ) : (
@@ -426,6 +455,18 @@ export function AdminNovosLeadsCityPicker({
                 disabled={disabled}
                 onChange={(e) => setCityFilter(e.target.value)}
               />
+              <label className="lead-geo-all-uf">
+                <input
+                  type="checkbox"
+                  checked={allCitiesInScopeSelected}
+                  disabled={disabled || citiesInScope.length === 0}
+                  onChange={(e) => toggleAllCities(e.target.checked)}
+                />
+                <span>
+                  Todas as cidades
+                  {checkedZoneIds.size > 0 ? " das zonas" : ""} ({citiesInScope.length})
+                </span>
+              </label>
               {productId === "" ? (
                 <p className="muted lead-geo-ind-hint">Selecione um produto para ver histórico de geração por cidade.</p>
               ) : null}
