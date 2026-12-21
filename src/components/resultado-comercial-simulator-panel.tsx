@@ -22,6 +22,7 @@ import { pickCallScriptBody } from "@/lib/pick-call-script";
 import { technicalResultIconForSlug } from "@/lib/technical-result-icons";
 import type { CallScriptLogEntry } from "@/lib/call-script-log";
 import type { Product } from "@/lib/types";
+import { WhatsAppShareModal } from "@/components/whatsapp-share-modal";
 import "./resultado-comercial-admin.css";
 
 type Phase = "setup" | "script" | "deferred" | "register" | "history";
@@ -71,13 +72,21 @@ export function ResultadoComercialSimulatorPanel({
   const [skipScript, setSkipScript] = useState(false);
   const [scriptLog, setScriptLog] = useState<CallScriptLogEntry[]>([]);
   const [historyPreview, setHistoryPreview] = useState<SimulatedClientTimelineItem | null>(null);
+  const [meetingWaText, setMeetingWaText] = useState<string | null>(null);
+  const [waShareOpen, setWaShareOpen] = useState(false);
   const draftLaunchKeyRef = useRef<string | null>(null);
 
-  const handleRegistrationComplete = useCallback((item: SimulatedClientTimelineItem) => {
-    setHistoryPreview(item);
-    setPhase("history");
-    setCollapsed(false);
-  }, []);
+  const handleRegistrationComplete = useCallback(
+    (item: SimulatedClientTimelineItem, extras?: { whatsappText?: string | null }) => {
+      setHistoryPreview(item);
+      setPhase("history");
+      setCollapsed(false);
+      const text = extras?.whatsappText?.trim() || null;
+      setMeetingWaText(text);
+      setWaShareOpen(Boolean(text));
+    },
+    []
+  );
 
   const reset = useCallback(() => {
     setPhase("setup");
@@ -86,6 +95,8 @@ export function ResultadoComercialSimulatorPanel({
     setSkipScript(false);
     setScriptLog([]);
     setHistoryPreview(null);
+    setMeetingWaText(null);
+    setWaShareOpen(false);
   }, []);
 
   useEffect(() => {
@@ -224,8 +235,17 @@ export function ResultadoComercialSimulatorPanel({
 
   if (!open) return null;
 
-  const wrapEmbedded = (node: ReactNode) =>
-    embedded ? <div className="resultado-simulator-embedded-root">{node}</div> : node;
+  const wrapEmbedded = (node: ReactNode) => (
+    <>
+      {embedded ? <div className="resultado-simulator-embedded-root">{node}</div> : node}
+      <WhatsAppShareModal
+        open={waShareOpen && Boolean(meetingWaText)}
+        title="Copiar para o WhatsApp"
+        text={meetingWaText ?? ""}
+        onClose={() => setWaShareOpen(false)}
+      />
+    </>
+  );
 
   if (phase === "script" && mockScriptCall) {
     return wrapEmbedded(
@@ -310,6 +330,8 @@ export function ResultadoComercialSimulatorPanel({
               className="btn btn-primary"
               onClick={() => {
                 setHistoryPreview(null);
+                setMeetingWaText(null);
+                setWaShareOpen(false);
                 setPhase("setup");
               }}
             >
@@ -318,6 +340,13 @@ export function ResultadoComercialSimulatorPanel({
           </div>
         }
       >
+        {meetingWaText ? (
+          <div className="field" style={{ marginBottom: 12 }}>
+            <button type="button" className="btn btn-primary btn-block" onClick={() => setWaShareOpen(true)}>
+              Abrir texto para o WhatsApp
+            </button>
+          </div>
+        ) : null}
         <p className="muted" style={{ marginTop: 0, fontSize: "0.8125rem" }}>
           Nada foi gravado no banco. Abaixo, o mesmo formato do histórico na ficha do cliente.
         </p>

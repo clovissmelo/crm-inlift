@@ -182,7 +182,10 @@ export type CallRegistrationSimulation = {
   /** Roteiro usado na simulação (para prévia de contatos cadastrados). */
   scriptBody?: string | null;
   /** Após validar o complemento, devolve prévia do histórico do cliente. */
-  onRegistrationComplete?: (item: SimulatedClientTimelineItem) => void;
+  onRegistrationComplete?: (
+    item: SimulatedClientTimelineItem,
+    extras?: { whatsappText?: string | null }
+  ) => void;
 };
 
 export type { SimulatedClientTimelineItem };
@@ -246,6 +249,12 @@ export function Api4comCallResultForm({
   const [personFieldsEditing, setPersonFieldsEditing] = useState(false);
   const [simulationFeedback, setSimulationFeedback] = useState<string | null>(null);
   const [waShareText, setWaShareText] = useState<string | null>(null);
+  const [meetingShareExtras, setMeetingShareExtras] = useState<{
+    city: string | null;
+    uf: string | null;
+    email: string | null;
+  } | null>(null);
+  const [waCopiedInline, setWaCopiedInline] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     commercial?: boolean;
     contact?: boolean;
@@ -866,6 +875,53 @@ export function Api4comCallResultForm({
     setNextType("schedule_meeting");
   }, [selectedResult, isMeetingScheduledResult, resultTypeId]);
 
+  useEffect(() => {
+    if (!isMeetingScheduledResult || !call?.client_id) {
+      setMeetingShareExtras(null);
+      return;
+    }
+    let cancelled = false;
+    void resolveMeetingShareExtras(call.client_id).then((extras) => {
+      if (!cancelled) setMeetingShareExtras(extras);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // resolveMeetingShareExtras is stable enough for this form lifecycle
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMeetingScheduledResult, call?.client_id, isSimulation]);
+
+  const meetingWhatsAppPreview = useMemo(() => {
+    if (!isMeetingScheduledResult || !call || !nextDate.trim() || !nextTime.trim()) return null;
+    const extras =
+      meetingShareExtras ??
+      (isSimulation
+        ? { city: "Florianópolis", uf: "SC", email: "contato@empresaexemplo.com.br" }
+        : { city: null, uf: null, email: null });
+    return buildMeetingScheduledGroupMessage({
+      productName: productDisplayName,
+      companyName: call.client_name,
+      city: extras.city,
+      uf: extras.uf,
+      contactName: contactedPersonName.trim() || call.contact_name?.trim() || null,
+      contactPhone: call.phone_dialed,
+      email: extras.email,
+      date: nextDate,
+      time: nextTime,
+      notes: notes.trim() || null
+    });
+  }, [
+    isMeetingScheduledResult,
+    call,
+    nextDate,
+    nextTime,
+    meetingShareExtras,
+    isSimulation,
+    productDisplayName,
+    contactedPersonName,
+    notes
+  ]);
+
   const nextDial = useMemo(() => {
     const s = ctx?.call_strategy?.suggested;
     if (s) {
@@ -1247,12 +1303,11 @@ export function Api4comCallResultForm({
         userName: "Simulação",
         occurredAt: call.ended_at ?? call.started_at ?? new Date().toISOString()
       });
-      simulation?.onRegistrationComplete?.(preview);
       setSimulationFeedback(null);
       setLoading(false);
-      if (isMeetingScheduledResult) {
-        await openMeetingWhatsAppShare();
-      }
+      // Entrega o texto ao painel do simulador — o form desmonta ao mudar de fase.
+      const whatsappText = isMeetingScheduledResult ? meetingWhatsAppPreview : null;
+      simulation?.onRegistrationComplete?.(preview, { whatsappText });
       return;
     }
 
@@ -1777,6 +1832,53 @@ export function Api4comCallResultForm({
             <p className="muted" style={{ fontSize: "0.8125rem" }}>
               Este resultado não exige complemento de registro — confirme para concluir a ligação.
             </p>
+          ) : null}
+          {meetingWhatsAppPreview ? (
+            <div className="field call-reg-wa-share" style={{ marginTop: 12 }}>
+              <div className="copy-field">
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    marginBottom: 6
+                  }}
+                >
+                  <label className="label" htmlFor="meeting-wa-preview" style={{ margin: 0 }}>
+                    Texto para o grupo do WhatsApp
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          await navigator.clipboard.writeText(meetingWhatsAppPreview);
+                          setWaCopiedInline(true);
+                          window.setTimeout(() => setWaCopiedInline(false), 2000);
+                        } catch {
+                          setWaShareText(meetingWhatsAppPreview);
+                        }
+                      })();
+                    }}
+                  >
+                    {waCopiedInline ? "Copiado" : "Copiar"}
+                  </button>
+                </div>
+                <textarea
+                  id="meeting-wa-preview"
+                  className="textarea"
+                  readOnly
+                  rows={10}
+                  value={meetingWhatsAppPreview}
+                  style={{ fontSize: "0.8125rem", lineHeight: 1.45 }}
+                />
+                <p className="muted" style={{ fontSize: "0.75rem", margin: "6px 0 0" }}>
+                  Copie e cole no grupo. Ao finalizar, o mesmo texto abre de novo para confirmar.
+                </p>
+              </div>
+            </div>
           ) : null}
           <div style={{ display: "flex", justifyContent: "stretch", marginTop: 16 }}>
             <button
