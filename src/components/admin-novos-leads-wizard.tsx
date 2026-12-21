@@ -653,9 +653,25 @@ export function AdminNovosLeadsWizard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...leadGenSelectionPayload(), max_stations: meta })
       });
-      const data = (await res.json()) as AnpPreviewPayload & { error?: string; message?: string };
+      const raw = await res.text();
+      let data: (AnpPreviewPayload & { error?: string; message?: string }) | null = null;
+      try {
+        data = raw ? (JSON.parse(raw) as AnpPreviewPayload & { error?: string; message?: string }) : null;
+      } catch {
+        data = null;
+      }
       if (!res.ok) {
-        setAnpPreviewError(data.error ?? data.message ?? "Falha na prévia ANP");
+        if (res.status === 504 || /an error occurred/i.test(raw)) {
+          setAnpPreviewError(
+            "A prévia ANP excedeu o tempo limite (muitas cidades). Reduza a seleção ou use Admin → ANP → Testar conexão."
+          );
+          return;
+        }
+        setAnpPreviewError(data?.error ?? data?.message ?? `Falha na prévia ANP (HTTP ${res.status}).`);
+        return;
+      }
+      if (!data) {
+        setAnpPreviewError("Resposta inválida da prévia ANP. Use Admin → ANP → Testar conexão.");
         return;
       }
       setAnpPreviewData(data);
