@@ -1835,6 +1835,21 @@ table.data-table td.prospeccao-col-phone-count__value {
   background: rgba(127, 29, 29, 0.25) !important;
 }
 
+.api4com-webphone-identity-field {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+}
+
+.api4com-webphone-identity-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.api4com-webphone-identity-meta {
+  font-size: 0.75rem;
+}
+
 .api4com-webphone-test-dial {
   margin-top: 1rem;
   padding-top: 0.85rem;

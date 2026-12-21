@@ -80,6 +80,13 @@ export function contactLayerFromScriptLog(log: CallScriptLogEntry[]): "decisor" 
 }
 
 export function normalizeCallScriptLog(raw: unknown): CallScriptLogEntry[] {
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw) as unknown;
+    } catch {
+      return [];
+    }
+  }
   if (!Array.isArray(raw)) return [];
   return raw.filter((e): e is CallScriptLogEntry => {
     if (!e || typeof e !== "object") return false;

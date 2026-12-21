@@ -130,9 +130,22 @@ export function CallScriptGuidePanel({
   const handoffSentRef = useRef(false);
   const [handoffPending, setHandoffPending] = useState(false);
   const flow = useMemo(() => (scriptBody ? parseCallScriptBody(scriptBody) : null), [scriptBody]);
-  const savedLog = useMemo(() => normalizeCallScriptLog(call.script_flow_log), [call.script_flow_log]);
+  const incomingLog = useMemo(() => normalizeCallScriptLog(call.script_flow_log), [call.script_flow_log]);
+  const [savedLog, setSavedLog] = useState(incomingLog);
+  const savedLogRef = useRef(savedLog);
+  const hydratedCallIdRef = useRef<number | null>(null);
+  const logOwnedRef = useRef(false);
   const [stepId, setStepId] = useState<string | null>(null);
-  const [logCount, setLogCount] = useState(savedLog.length);
+  const [logCount, setLogCount] = useState(incomingLog.length);
+
+  savedLogRef.current = savedLog;
+
+  function adoptLog(nextLog: CallScriptLogEntry[], owned = false) {
+    if (owned) logOwnedRef.current = true;
+    savedLogRef.current = nextLog;
+    setSavedLog(nextLog);
+    setLogCount(nextLog.length);
+  }
   const [captureDraft, setCaptureDraft] = useState<Record<string, string>>({});
   const [pendingMeeting, setPendingMeeting] = useState<{ next: string | null; label: string } | null>(null);
   const [meetingDate, setMeetingDate] = useState("");
@@ -208,6 +221,19 @@ export function CallScriptGuidePanel({
       cancelled = true;
     };
   }, [needsContactPicker, stepId, call.id, call.client_id]);
+
+  useEffect(() => {
+    const callChanged = hydratedCallIdRef.current !== call.id;
+    if (callChanged) {
+      hydratedCallIdRef.current = call.id;
+      logOwnedRef.current = false;
+      adoptLog(incomingLog);
+      return;
+    }
+    // Depois do primeiro Próximo, o painel manda no roteiro. O poll de 1,5s pode trazer o log anterior.
+    if (logOwnedRef.current) return;
+    if (savedLogRef.current.length === 0 && incomingLog.length > 0) adoptLog(incomingLog);
+  }, [call.id, incomingLog]);
 
   useEffect(() => {
     setLogCount(savedLog.length);
@@ -287,9 +313,9 @@ export function CallScriptGuidePanel({
     }
 
     if (call.id < 0) {
-      const prev = normalizeCallScriptLog(call.script_flow_log);
+      const prev = savedLogRef.current;
       const nextLog: CallScriptLogEntry[] = [...prev, { ...payload, at: new Date().toISOString() }];
-      setLogCount(nextLog.length);
+      adoptLog(nextLog, true);
       onLogUpdated?.(nextLog);
       return;
     }
@@ -305,7 +331,7 @@ export function CallScriptGuidePanel({
       contact_created?: { id: number; step_id: string };
     };
     if (data.log) {
-      setLogCount(data.log.length);
+      adoptLog(data.log, true);
       onLogUpdated?.(data.log);
     }
     if (data.contact_created?.id) {
@@ -333,12 +359,12 @@ export function CallScriptGuidePanel({
   const screen: ScriptScreen | null = flow && stepId ? (flow.screens[stepId] ?? null) : null;
   const isSimulation = call.id < 0;
   const showStepTitleBanner = isSimulation && screen;
-  const canGoBack = normalizeCallScriptLog(call.script_flow_log).length > 0;
-  const scriptContactLayer = contactLayerFromScriptLog(normalizeCallScriptLog(call.script_flow_log));
+  const canGoBack = savedLog.length > 0;
+  const scriptContactLayer = contactLayerFromScriptLog(savedLog);
 
   async function syncFullLog(nextLog: CallScriptLogEntry[]) {
     if (call.id < 0) {
-      setLogCount(nextLog.length);
+      adoptLog(nextLog, true);
       onLogUpdated?.(nextLog);
       return;
     }
@@ -350,7 +376,7 @@ export function CallScriptGuidePanel({
     if (!res.ok) return;
     const data = (await res.json()) as { log?: CallScriptLogEntry[] };
     if (data.log) {
-      setLogCount(data.log.length);
+      adoptLog(data.log, true);
       onLogUpdated?.(data.log);
     }
   }
@@ -371,8 +397,10 @@ export function CallScriptGuidePanel({
     if (!flow || !canGoBack) return;
     handoffSentRef.current = false;
     setHandoffPending(false);
-    const prev = normalizeCallScriptLog(call.script_flow_log);
+    const prev = savedLogRef.current;
     const trimmed = prev.slice(0, -1);
+    adoptLog(trimmed, true);
+    onLogUpdated?.(trimmed);
     void syncFullLog(trimmed);
     setStepId(stepIdFromLog(trimmed, flow));
   }
@@ -410,9 +438,9 @@ export function CallScriptGuidePanel({
     }
 
     if (call.id < 0) {
-      const prev = normalizeCallScriptLog(call.script_flow_log);
+      const prev = savedLogRef.current;
       const nextLog: CallScriptLogEntry[] = [...prev, { ...payload, at: new Date().toISOString() }];
-      setLogCount(nextLog.length);
+      adoptLog(nextLog, true);
       onLogUpdated?.(nextLog);
       if (next && flow?.screens[next]) setStepId(next);
       else {
@@ -422,6 +450,12 @@ export function CallScriptGuidePanel({
       return;
     }
 
+    const optimisticLog: CallScriptLogEntry[] = [
+      ...savedLogRef.current,
+      { ...payload, at: new Date().toISOString() }
+    ];
+    adoptLog(optimisticLog, true);
+    onLogUpdated?.(optimisticLog);
     void persistLog(payload);
     if (next && flow?.screens[next]) setStepId(next);
     else {
@@ -434,9 +468,19 @@ export function CallScriptGuidePanel({
     if (!flow) return;
     handoffSentRef.current = false;
     setHandoffPending(false);
-    void persistLog({
+    const restartEntry: CallScriptLogEntry = {
+      at: new Date().toISOString(),
       step_id: stepId ?? flow.start,
       step_title: screen?.title ?? "Roteiro",
+      action: "restart",
+      next_step_id: flow.start
+    };
+    const nextLog = [...savedLogRef.current, restartEntry];
+    adoptLog(nextLog, true);
+    onLogUpdated?.(nextLog);
+    void persistLog({
+      step_id: restartEntry.step_id,
+      step_title: restartEntry.step_title,
       action: "restart",
       next_step_id: flow.start
     });

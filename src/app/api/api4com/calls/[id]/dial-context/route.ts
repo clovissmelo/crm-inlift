@@ -7,6 +7,7 @@ import {
 import { jsonUnauthorized, requireApiUser } from "@/lib/auth";
 import { all } from "@/lib/db";
 import { buildClientDialStrategySummary } from "@/lib/call-strategy/eligible-phones";
+import { normalizeApi4comCalledNumber } from "@/lib/api4com/phone";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -79,10 +80,13 @@ export async function GET(_request: Request, { params }: Params) {
     });
   }
 
+  const dialedDigits = normalizeApi4comCalledNumber(call.phone_dialed);
   const current_phone =
-    call_strategy?.phones.find(
-      (p) => p.phone === call.phone_dialed || p.phone_display === call.phone_dialed
-    ) ?? null;
+    call_strategy?.phones.find((p) => {
+      const phoneDigits = normalizeApi4comCalledNumber(p.phone);
+      const displayDigits = normalizeApi4comCalledNumber(p.phone_display);
+      return Boolean(dialedDigits && (phoneDigits === dialedDigits || displayDigits === dialedDigits));
+    }) ?? null;
 
   return Response.json({
     call,

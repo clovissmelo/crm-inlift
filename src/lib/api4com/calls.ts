@@ -1,5 +1,5 @@
 import { get, all, nowIso, run } from "@/lib/db";
-import { api4comHangupCall, api4comStartCall } from "@/lib/api4com/client";
+import { api4comFindCall, api4comHangupCall, api4comStartCall } from "@/lib/api4com/client";
 import { WARM_SCREEN_PURPOSE } from "@/lib/warm-screen/constants";
 import {
   callIsWarmScreenCall,
@@ -468,8 +468,100 @@ export async function getCallDetailForUser(id: number, userId: number) {
   );
 }
 
+const lastCallReconcileAt = new Map<number, number>();
+
+function dialIdentityUserIdFromCall(row: Api4comCallRow): number {
+  try {
+    const meta = JSON.parse(row.metadata_json ?? "{}") as Record<string, unknown>;
+    const raw = meta.dial_identity_user_id ?? meta.user_id ?? row.user_id;
+    const id = Number(raw);
+    return Number.isFinite(id) && id > 0 ? id : row.user_id;
+  } catch {
+    return row.user_id;
+  }
+}
+
+/** Se o webhook de desligamento não chegou, consulta a chamada na API4COM e encerra no CRM. */
+export async function reconcileApi4comCallFromProvider(
+  callId: number,
+  userId: number,
+  opts?: { force?: boolean }
+): Promise<boolean> {
+  const row = await getCallDetailForUser(callId, userId);
+  if (!row || row.ended_at || !row.api4com_call_id) return false;
+
+  const last = lastCallReconcileAt.get(callId) ?? 0;
+  if (!opts?.force && Date.now() - last < 2000) return false;
+  lastCallReconcileAt.set(callId, Date.now());
+
+  const token = await resolveApi4comApiTokenForUser(dialIdentityUserIdFromCall(row));
+  if (!token) return false;
+
+  let remote: Awaited<ReturnType<typeof api4comFindCall>> = null;
+  try {
+    remote = await api4comFindCall(String(row.api4com_call_id), token, row.id);
+  } catch {
+    return false;
+  }
+  if (!remote) return false;
+  const remoteEndedAt = typeof remote.ended_at === "string" ? remote.ended_at.trim() : "";
+  const remoteCause = typeof remote.hangup_cause === "string" ? remote.hangup_cause.trim() : "";
+  if (!remoteEndedAt && !remoteCause) return false;
+
+  let meta: Record<string, unknown> = {};
+  try {
+    meta = JSON.parse(row.metadata_json ?? "{}") as Record<string, unknown>;
+  } catch {
+    meta = {};
+  }
+
+  const duration = typeof remote.duration === "number" ? remote.duration : Number(remote.duration) || 0;
+  const startedAt = asIsoTimestamp(remote.started_at) ?? asIsoTimestamp(row.started_at) ?? undefined;
+  const answeredAt =
+    duration > 0 && startedAt
+      ? startedAt
+      : asIsoTimestamp(row.answered_at) ?? undefined;
+
+  await processApi4comWebhook(
+    {
+      eventType: "channel-hangup",
+      id: remote.id ?? row.api4com_call_id,
+      caller: remote.from ?? row.extension,
+      called: remote.to ?? row.phone_dialed,
+      startedAt,
+      answeredAt,
+      endedAt: remoteEndedAt || new Date().toISOString(),
+      hangupCause: remoteCause || undefined,
+      hangupCauseCode: remoteCause || undefined,
+      recordUrl: remote.record_url,
+      metadata: { ...meta, call_record_id: row.id }
+    },
+    `reconcile:${row.id}:${remoteEndedAt || remoteCause || "ended"}`
+  );
+  lastCallReconcileAt.delete(callId);
+  return true;
+}
+
 export async function listActiveCallsForUser(userId: number) {
   await expireStaleApi4comCalls({ userId });
+  const open = await all<{ id: number }>(
+    `
+      SELECT id FROM api4com_calls
+      WHERE user_id = @userId
+        AND ended_at IS NULL
+        AND status IN ('initiating', 'ringing', 'in_progress')
+      ORDER BY id DESC
+      LIMIT 3
+    `,
+    { userId }
+  );
+  for (const row of open) {
+    try {
+      await reconcileApi4comCallFromProvider(row.id, userId);
+    } catch {
+      /* a consulta da API não pode derrubar a lista da ligação */
+    }
+  }
   const rows = await all<
     Api4comCallRow & {
       client_name: string | null;
@@ -502,7 +594,10 @@ export async function listActiveCallsForUser(userId: number) {
   const manual: Array<(typeof rows)[number]> = [];
   for (const row of rows) {
     if (await callIsWarmScreenCall(row.id, row.metadata_json)) continue;
-    manual.push(row);
+    manual.push({
+      ...row,
+      script_flow_log: normalizeCallScriptLog(row.script_flow_log)
+    });
   }
   return manual;
 }
@@ -778,6 +873,11 @@ function parseIso(value: unknown): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+function asIsoTimestamp(value: unknown): string | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  return parseIso(value);
+}
+
 function durationSeconds(start: string | null, end: string | null) {
   if (!start || !end) return null;
   const sec = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 1000);
@@ -885,9 +985,9 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
     return { ok: true, call_id: insert.lastInsertRowid, created: true };
   }
 
-  const started = parseIso(payload.startedAt) ?? callRow.started_at;
-  const answered = parseIso(payload.answeredAt) ?? callRow.answered_at;
-  const ended = parseIso(payload.endedAt) ?? callRow.ended_at;
+  const started = parseIso(payload.startedAt) ?? asIsoTimestamp(callRow.started_at);
+  const answered = parseIso(payload.answeredAt) ?? asIsoTimestamp(callRow.answered_at);
+  const ended = parseIso(payload.endedAt) ?? asIsoTimestamp(callRow.ended_at);
 
   let status = callRow.status;
   if (isAnswer) status = "in_progress";

@@ -2,10 +2,11 @@
 
 import clsx from "clsx";
 import { Phone, PhoneOff, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Api4comDialPad } from "@/components/api4com-dial-pad";
 import type { WebphoneRegistrationState } from "@/components/api4com-webphone-provider";
 import { apiErrorText } from "@/lib/api-error-text";
+import type { Api4comDialIdentity } from "@/lib/api4com/dial-identity-shared";
 import { normalizeApi4comCalledNumber } from "@/lib/api4com/phone";
 
 const STATUS_LABEL: Record<WebphoneRegistrationState, string> = {
@@ -27,7 +28,10 @@ export function Api4comWebphoneDock({
   targetUserName,
   onConnect,
   connecting,
-  dialUserId,
+  sessionUserId,
+  isAdmin,
+  hasOwnExtension,
+  registeredUserId,
   onPrepareForDial,
   hasActiveSipCall,
   onHangUp,
@@ -44,9 +48,12 @@ export function Api4comWebphoneDock({
   statusDetail: string | null;
   extension: string | null;
   targetUserName: string | null;
-  onConnect: () => void;
+  onConnect: (userId: number) => void;
   connecting: boolean;
-  dialUserId: number;
+  sessionUserId: number;
+  isAdmin: boolean;
+  hasOwnExtension: boolean;
+  registeredUserId: number | null;
   onPrepareForDial: (userId: number) => Promise<boolean>;
   hasActiveSipCall: boolean;
   onHangUp: (callRecordId?: number | null) => Promise<void>;
@@ -61,6 +68,65 @@ export function Api4comWebphoneDock({
   const [testError, setTestError] = useState<string | null>(null);
   const [activeCallRecordId, setActiveCallRecordId] = useState<number | null>(null);
   const [hangingUp, setHangingUp] = useState(false);
+  const [identities, setIdentities] = useState<Api4comDialIdentity[]>([]);
+  const [identitiesLoading, setIdentitiesLoading] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!open || !isAdmin) return;
+    let cancelled = false;
+    setIdentitiesLoading(true);
+    void fetch("/api/api4com/dial-identities")
+      .then(async (res) => {
+        const data = (await res.json()) as { items?: Api4comDialIdentity[]; error?: string };
+        if (cancelled) return;
+        if (!res.ok) {
+          setIdentities([]);
+          setTestError(data.error ?? "Não foi possível carregar os ramais.");
+          return;
+        }
+        setIdentities(data.items ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setIdentities([]);
+          setTestError("Não foi possível carregar os ramais.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIdentitiesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isAdmin]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (registeredUserId != null) {
+      setSelectedUserId(registeredUserId);
+      return;
+    }
+    if (hasOwnExtension) {
+      setSelectedUserId(sessionUserId);
+      return;
+    }
+    if (isAdmin && identities.length === 1) {
+      setSelectedUserId(identities[0]!.id);
+    }
+  }, [open, registeredUserId, hasOwnExtension, sessionUserId, isAdmin, identities]);
+
+  const dialUserId = useMemo(() => {
+    if (selectedUserId != null) return selectedUserId;
+    if (registeredUserId != null) return registeredUserId;
+    if (hasOwnExtension) return sessionUserId;
+    return null;
+  }, [selectedUserId, registeredUserId, hasOwnExtension, sessionUserId]);
+
+  const selectedIdentity = identities.find((u) => u.id === dialUserId) ?? null;
+  const ownIdentity = identities.find((u) => u.id === sessionUserId) ?? null;
+  const showIdentityPicker = isAdmin;
+  const canConnect = dialUserId != null && (hasOwnExtension || isAdmin);
 
   if (!open) return null;
 
@@ -74,6 +140,10 @@ export function Api4comWebphoneDock({
       setTestError("Número inválido. Use DDD + número (10 ou 11 dígitos), sem repetir o 55.");
       return;
     }
+    if (dialUserId == null) {
+      setTestError("Escolha um ramal antes de ligar.");
+      return;
+    }
     setTestDialing(true);
     setTestError(null);
     setActiveCallRecordId(null);
@@ -84,13 +154,15 @@ export function Api4comWebphoneDock({
       return;
     }
     beginDialAssist();
+    const payload: Record<string, unknown> = { phone: normalized };
+    if (dialUserId !== sessionUserId) payload.dial_as_user_id = dialUserId;
     let data: unknown = null;
     let res: Response;
     try {
       res = await fetch("/api/api4com/calls", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: normalized })
+        body: JSON.stringify(payload)
       });
       try {
         data = await res.json();
@@ -122,6 +194,15 @@ export function Api4comWebphoneDock({
       setHangingUp(false);
       setTestDialing(false);
     }
+  }
+
+  function connectSelected() {
+    if (dialUserId == null) {
+      setTestError("Escolha um ramal para conectar.");
+      return;
+    }
+    setTestError(null);
+    onConnect(dialUserId);
   }
 
   return (
@@ -161,6 +242,41 @@ export function Api4comWebphoneDock({
             {targetUserName ? <p className="api4com-webphone-dock-user-name">{targetUserName}</p> : null}
           </div>
 
+          {showIdentityPicker ? (
+            <label className="api4com-webphone-identity-field">
+              <span className="api4com-webphone-identity-label">Ligar como</span>
+              <select
+                className="input"
+                value={dialUserId != null ? String(dialUserId) : ""}
+                disabled={connecting || testDialing || hangingUp || callActive || identitiesLoading}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setSelectedUserId(Number.isFinite(next) && next > 0 ? next : null);
+                  setTestError(null);
+                }}
+              >
+                <option value="">{identitiesLoading ? "Carregando ramais…" : "Selecione o ramal…"}</option>
+                {hasOwnExtension ? (
+                  <option value={String(sessionUserId)}>
+                    Meu ramal{ownIdentity ? ` — ${ownIdentity.api4com_extension.trim()}` : ""}
+                  </option>
+                ) : null}
+                {identities
+                  .filter((u) => u.id !== sessionUserId)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} — ramal {u.api4com_extension.trim()}
+                    </option>
+                  ))}
+              </select>
+              {selectedIdentity ? (
+                <span className="muted api4com-webphone-identity-meta">
+                  {selectedIdentity.email}
+                </span>
+              ) : null}
+            </label>
+          ) : null}
+
           {callActive ? (
             <div className="api4com-webphone-active-call" role="status">
               Ligação Ativa
@@ -170,7 +286,11 @@ export function Api4comWebphoneDock({
           {statusDetail ? <p className="muted api4com-webphone-dock-detail">{statusDetail}</p> : null}
           {!online && status !== "needs_config" ? (
             <div className="api4com-webphone-dock-intro">
-              <p className="api4com-webphone-dock-detail">Conecte o seu ramal para realização de chamadas.</p>
+              <p className="api4com-webphone-dock-detail">
+                {isAdmin
+                  ? "Escolha o ramal e conecte para discagem manual."
+                  : "Conecte o seu ramal para realização de chamadas."}
+              </p>
               <p className="api4com-webphone-dock-note muted">
                 Feche a extensão Webphone da API4COM no Chrome se estiver aberta.
               </p>
@@ -184,7 +304,12 @@ export function Api4comWebphoneDock({
 
           {online ? (
             <div className="api4com-webphone-dock-session-actions">
-              <button type="button" className="btn btn-ghost btn-sm" disabled={connecting} onClick={onConnect}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={connecting || !canConnect}
+                onClick={connectSelected}
+              >
                 <Phone size={16} aria-hidden />
                 Reconectar
               </button>
@@ -200,7 +325,12 @@ export function Api4comWebphoneDock({
             </div>
           ) : (
             <div className="api4com-webphone-dock-actions">
-              <button type="button" className="btn btn-primary btn-block" disabled={connecting} onClick={onConnect}>
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                disabled={connecting || !canConnect}
+                onClick={connectSelected}
+              >
                 {connecting ? "Conectando…" : "Conectar ramal"}
               </button>
             </div>
@@ -223,6 +353,8 @@ export function Api4comWebphoneDock({
               />
               {testError ? <p className="alert alert-error api4com-webphone-test-msg">{testError}</p> : null}
             </div>
+          ) : testError ? (
+            <p className="alert alert-error api4com-webphone-test-msg">{testError}</p>
           ) : null}
         </div>
       </div>

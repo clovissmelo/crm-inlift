@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Api4comWebphoneProvider } from "@/components/api4com-webphone-provider";
+import { Api4comWebphoneProvider, useApi4comWebphone } from "@/components/api4com-webphone-provider";
 import { CallSessionSidePanel, type CallSessionPanelMode } from "@/components/call-session-side-panel";
 import { type ActiveCallForScript } from "@/components/call-script-guide-panel";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
@@ -38,6 +38,20 @@ type Api4comSession = {
 };
 
 const Api4comContext = createContext<Api4comSession | null>(null);
+
+/** Quando o CRM encerra a ligação e a perna SIP fica presa, derruba o áudio local. */
+function SipSessionFollowsCrmCall({ activeCallId }: { activeCallId: number | null }) {
+  const webphone = useApi4comWebphone();
+  const previousCallIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const previous = previousCallIdRef.current;
+    previousCallIdRef.current = activeCallId;
+    if (previous != null && activeCallId == null) webphone?.endLocalSipCall();
+  }, [activeCallId, webphone]);
+
+  return null;
+}
 
 export function useApi4comSession() {
   return useContext(Api4comContext);
@@ -245,6 +259,7 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
 
   return (
     <Api4comWebphoneProvider user={user} canDial={canDial}>
+    <SipSessionFollowsCrmCall activeCallId={activeCall?.id ?? null} />
     <Api4comContext.Provider
       value={{
         canDial,

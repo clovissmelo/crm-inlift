@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Api4comWebphoneDock } from "@/components/api4com-webphone-dock";
 import { getLibwebphoneInstanceId, loadLibwebphoneScript } from "@/lib/api4com/load-libwebphone";
+import { normalizeApi4comExtension } from "@/lib/api4com/phone";
 import { requestMicrophoneAccess } from "@/lib/api4com/request-microphone-access";
 import {
   answerAllPendingApiLegs,
@@ -61,6 +62,7 @@ export type WebphoneContextValue = {
   prepareForApiDial: (opts?: EnsureOptions) => Promise<boolean>;
   hasActiveSipCall: boolean;
   hangUpSipAndApiCall: (callRecordId?: number | null) => Promise<void>;
+  endLocalSipCall: () => void;
   recoverFromDialFailure: (callRecordId?: number | null) => Promise<void>;
   disconnectRamal: () => Promise<void>;
   /** Enquanto POST /calls roda, tenta atender a perna SIP com polling. */
@@ -94,6 +96,8 @@ export function Api4comWebphoneProvider({
   canDial: boolean;
   children: ReactNode;
 }) {
+  const isAdmin = user.roles.includes("admin");
+  const hasOwnExtension = Boolean(normalizeApi4comExtension(user.api4com_extension ?? ""));
   const [status, setStatus] = useState<WebphoneRegistrationState>("idle");
   const [statusDetail, setStatusDetail] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -443,10 +447,14 @@ export function Api4comWebphoneProvider({
     notifyRegistered(false);
   }, [notifyRegistered, setDetail, teardownWebphone]);
 
+  const endLocalSipCall = useCallback(() => {
+    terminateAllLibwebphoneCalls(webphoneRef.current);
+    syncActiveSipCall();
+  }, [syncActiveSipCall]);
+
   const hangUpSipAndApiCall = useCallback(
     async (callRecordId?: number | null) => {
-      terminateAllLibwebphoneCalls(webphoneRef.current);
-      syncActiveSipCall();
+      endLocalSipCall();
       if (callRecordId) {
         try {
           await fetch(`/api/api4com/calls/${callRecordId}/hangup`, { method: "POST" });
@@ -455,7 +463,7 @@ export function Api4comWebphoneProvider({
         }
       }
     },
-    [syncActiveSipCall]
+    [endLocalSipCall]
   );
 
   const recoverFromDialFailure = useCallback(
@@ -498,6 +506,45 @@ export function Api4comWebphoneProvider({
   const closePanel = useCallback(() => setPanelOpen(false), []);
 
   useEffect(() => {
+    if (status !== "registered") return;
+    const timer = window.setInterval(() => syncActiveSipCall(), 400);
+    return () => window.clearInterval(timer);
+  }, [status, syncActiveSipCall]);
+
+  const sipWasActiveRef = useRef(false);
+  useEffect(() => {
+    if (hasActiveSipCall) {
+      sipWasActiveRef.current = true;
+      return;
+    }
+    if (!sipWasActiveRef.current) return;
+    sipWasActiveRef.current = false;
+    let cancelled = false;
+    void (async () => {
+      for (let attempt = 0; attempt < 6 && !cancelled; attempt += 1) {
+        try {
+          const res = await fetch("/api/api4com/calls/active");
+          if (!res.ok || cancelled) return;
+          const data = (await res.json()) as { items?: Array<{ id: number }> };
+          const callId = data.items?.[0]?.id;
+          if (!callId) return;
+          const syncRes = await fetch(`/api/api4com/calls/${callId}/sync`, { method: "POST" });
+          if (syncRes.ok) {
+            const syncData = (await syncRes.json()) as { ended?: boolean };
+            if (syncData.ended) return;
+          }
+        } catch {
+          /* a próxima tentativa consulta de novo */
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hasActiveSipCall]);
+
+  useEffect(() => {
     return () => {
       if (dialAssistTimerRef.current != null) {
         window.clearInterval(dialAssistTimerRef.current);
@@ -518,6 +565,7 @@ export function Api4comWebphoneProvider({
     prepareForApiDial,
     hasActiveSipCall,
     hangUpSipAndApiCall,
+    endLocalSipCall,
     recoverFromDialFailure,
     disconnectRamal,
     beginDialAssist,
@@ -545,11 +593,12 @@ export function Api4comWebphoneProvider({
         extension={registeredExtension}
         targetUserName={targetUserName}
         connecting={connecting}
-        dialUserId={registeredUserId ?? lastTargetUserIdRef.current ?? user.id}
+        sessionUserId={user.id}
+        isAdmin={isAdmin}
+        hasOwnExtension={hasOwnExtension}
+        registeredUserId={registeredUserId}
         onPrepareForDial={(uid) => prepareForApiDial({ userId: uid, openPanel: false })}
-        onConnect={() =>
-          void connectForUser(lastTargetUserIdRef.current ?? registeredUserId ?? user.id)
-        }
+        onConnect={(uid) => void connectForUser(uid)}
         hasActiveSipCall={hasActiveSipCall}
         onHangUp={(callRecordId) => hangUpSipAndApiCall(callRecordId)}
         onRecoverFromDialFailure={(callRecordId) => hangUpSipAndApiCall(callRecordId)}

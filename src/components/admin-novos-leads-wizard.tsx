@@ -653,14 +653,19 @@ export function AdminNovosLeadsWizard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...leadGenSelectionPayload(), max_stations: meta })
       });
-      const data = (await res.json()) as AnpPreviewPayload & { error?: string };
+      const data = (await res.json()) as AnpPreviewPayload & { error?: string; message?: string };
       if (!res.ok) {
-        setAnpPreviewError(data.error ?? "Falha na prévia ANP");
+        setAnpPreviewError(data.error ?? data.message ?? "Falha na prévia ANP");
         return;
       }
       setAnpPreviewData(data);
-    } catch {
-      setAnpPreviewError("Falha ao consultar a ANP.");
+    } catch (e) {
+      const detail = e instanceof Error && e.message.trim() ? e.message.trim() : null;
+      setAnpPreviewError(
+        detail
+          ? `Falha ao consultar a ANP. ${detail} Use Admin → ANP → Testar conexão.`
+          : "Falha ao consultar a ANP. Use Admin → ANP → Testar conexão para diagnosticar."
+      );
     } finally {
       setAnpPreviewLoading(false);
     }

@@ -71,6 +71,76 @@ export async function api4comStartCall(
   }
 }
 
+export type Api4comListedCall = {
+  id?: string;
+  started_at?: string;
+  ended_at?: string;
+  from?: string;
+  to?: string;
+  duration?: number;
+  hangup_cause?: string;
+  record_url?: string;
+  metadata?: Record<string, unknown>;
+};
+
+function listedCallRows(body: unknown): Api4comListedCall[] {
+  if (Array.isArray(body)) return body as Api4comListedCall[];
+  if (body && typeof body === "object" && Array.isArray((body as { data?: unknown }).data)) {
+    return (body as { data: Api4comListedCall[] }).data;
+  }
+  return [];
+}
+
+function callRecordIdFromMetadata(metadata: Record<string, unknown> | undefined): string | null {
+  if (!metadata) return null;
+  const direct = metadata.call_record_id;
+  if (direct != null && String(direct).trim()) return String(direct);
+  const nested = metadata.metadata;
+  if (nested && typeof nested === "object") {
+    const inner = (nested as Record<string, unknown>).call_record_id;
+    if (inner != null && String(inner).trim()) return String(inner);
+  }
+  return null;
+}
+
+function listedCallMatches(row: Api4comListedCall, apiCallId: string, callRecordId?: number): boolean {
+  if (row.id && row.id === apiCallId) return true;
+  if (callRecordId == null) return false;
+  return callRecordIdFromMetadata(row.metadata) === String(callRecordId);
+}
+
+async function api4comListCalls(apiToken: string, filter: Record<string, unknown>): Promise<Api4comListedCall[]> {
+  const cfg = await getApi4comConfig();
+  const encoded = encodeURIComponent(JSON.stringify(filter));
+  const res = await fetch(`${cfg.baseUrl}/api/v1/calls?page=1&filter=${encoded}`, {
+    headers: { Authorization: apiToken, Accept: "application/json" },
+    signal: AbortSignal.timeout(4_000)
+  });
+  if (!res.ok) return [];
+  return listedCallRows(await res.json().catch(() => null));
+}
+
+/** Localiza a chamada pelo id da API4COM ou pelo call_record_id do CRM. Nunca devolve outra ligação. */
+export async function api4comFindCall(
+  apiCallId: string,
+  apiToken: string,
+  callRecordId?: number
+): Promise<Api4comListedCall | null> {
+  const attempts: Array<Record<string, unknown>> = [
+    { where: { id: apiCallId }, limit: 5 },
+    { limit: 100 }
+  ];
+  if (callRecordId != null) {
+    attempts.splice(1, 0, { where: { metadata: { call_record_id: String(callRecordId) } }, limit: 5 });
+  }
+  for (const filter of attempts) {
+    const rows = await api4comListCalls(apiToken, filter);
+    const match = rows.find((row) => listedCallMatches(row, apiCallId, callRecordId));
+    if (match) return match;
+  }
+  return null;
+}
+
 export async function api4comHangupCall(apiCallId: string, apiToken: string): Promise<void> {
   const cfg = await getApi4comConfig();
   const res = await fetch(`${cfg.baseUrl}/api/v1/calls/${encodeURIComponent(apiCallId)}/hangup`, {

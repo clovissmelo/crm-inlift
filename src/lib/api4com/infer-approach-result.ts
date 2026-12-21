@@ -11,7 +11,7 @@ export type CallHangupSignals = {
   hangup_cause_code: string | null;
   hangup_cause_label: string | null;
   duration_seconds: number | null;
-  answered_at: string | null;
+  answered_at: string | Date | null;
 };
 
 function norm(raw: string | null | undefined): string {
@@ -35,7 +35,11 @@ export function inferApproachResultSlugFromCall(input: CallHangupSignals): AutoA
   const text = haystack(input);
   if (!text) return null;
 
-  const answered = Boolean(input.answered_at?.trim());
+  const answered = Boolean(
+    input.answered_at instanceof Date
+      ? !Number.isNaN(input.answered_at.getTime())
+      : input.answered_at?.trim()
+  );
 
   if (
     includesAny(text, [

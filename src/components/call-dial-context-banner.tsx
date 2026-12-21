@@ -27,6 +27,7 @@ type DialContextSlice = {
     technical_display_name?: string | null;
     technical_slug?: string | null;
     product_id: number | null;
+    phone_dialed?: string | null;
   };
   call_strategy?: {
     phones: StrategyPhone[];
@@ -76,27 +77,33 @@ export function CallDialContextBanner({ callId, maxNoContact = 3, compact }: Pro
       <div>
         <strong>Resultado automático:</strong> {technical}
       </div>
-      {phone ? (
+      {phone || ctx?.call.phone_dialed ? (
         <>
           <div style={{ marginTop: 4 }}>
-            <strong>{formatPhoneDisplay(phone.phone_display)}</strong>
-            {" · "}
-            {formatPhoneDialSituation({
-              status: phone.status,
-              needs_review: phone.needs_review,
-              next_eligible_at: phone.next_eligible_at
-            })}
+            <strong>{formatPhoneDisplay(ctx?.call.phone_dialed || phone?.phone_display)}</strong>
+            {phone ? (
+              <>
+                {" · "}
+                {formatPhoneDialSituation({
+                  status: phone.status,
+                  needs_review: phone.needs_review,
+                  next_eligible_at: phone.next_eligible_at
+                })}
+              </>
+            ) : null}
           </div>
-          <div className="muted" style={{ marginTop: 2 }}>
-            {formatAttemptProgress({
-              cycle_no_contact_count: phone.cycle_no_contact_count ?? 0,
-              max_no_contact_attempts: maxNoContact,
-              position: phone.position,
-              total: phone.total
-            })}
-            {phone.counter_line ? ` · ${phone.counter_line}` : ""}
-          </div>
-          {phone.next_eligible_at && phone.status === "waiting" ? (
+          {phone ? (
+            <div className="muted" style={{ marginTop: 2 }}>
+              {formatAttemptProgress({
+                cycle_no_contact_count: phone.cycle_no_contact_count ?? 0,
+                max_no_contact_attempts: maxNoContact,
+                position: phone.position,
+                total: phone.total
+              })}
+              {phone.counter_line ? ` · ${phone.counter_line}` : ""}
+            </div>
+          ) : null}
+          {phone?.next_eligible_at && phone.status === "waiting" ? (
             <div className="muted">Próxima tentativa: {formatSpDateTime(phone.next_eligible_at)}</div>
           ) : null}
         </>

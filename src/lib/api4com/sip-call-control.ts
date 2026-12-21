@@ -72,10 +72,23 @@ export async function waitForEstablishedSipLeg(
   return false;
 }
 
+function sipPeerConnectionClosed(call: LibWebphoneInstance): boolean {
+  try {
+    const pc: RTCPeerConnection | undefined = call.getPeerConnection?.();
+    const state = pc?.connectionState;
+    return state === "closed" || state === "failed";
+  } catch {
+    return false;
+  }
+}
+
 export function libwebphoneHasActiveSession(wp: LibWebphoneInstance | null): boolean {
   if (!wp?.getCallList) return false;
   const calls = wp.getCallList()?.getCalls?.() ?? [];
-  return calls.some((call: LibWebphoneInstance) => call.hasSession?.() && !call.isEnded?.());
+  return calls.some(
+    (call: LibWebphoneInstance) =>
+      call.hasSession?.() && !call.isEnded?.() && !sipPeerConnectionClosed(call)
+  );
 }
 
 function muteCallLocalAudio(call: LibWebphoneInstance, muted: boolean): void {

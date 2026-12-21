@@ -14,7 +14,8 @@ export function formatCnpj(digits: string | null | undefined) {
 
 export function formatPhoneDisplay(value: string | null | undefined) {
   if (!value) return "";
-  const d = value.replace(/\D/g, "");
+  let d = value.replace(/\D/g, "");
+  if (d.startsWith("55") && (d.length === 12 || d.length === 13)) d = d.slice(2);
   if (d.length === 11) return d.replace(/^(\d{2})(\d{5})(\d{4})$/, "($1) $2-$3");
   if (d.length === 10) return d.replace(/^(\d{2})(\d{4})(\d{4})$/, "($1) $2-$3");
   return value;

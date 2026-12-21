@@ -34,7 +34,11 @@ export function matchTechnicalResultFromCatalog(
   types: TechnicalResultTypeRow[],
   input: CallHangupSignals
 ): TechnicalResultTypeRow | null {
-  const answered = Boolean(input.answered_at?.trim());
+  const answered = Boolean(
+    input.answered_at instanceof Date
+      ? !Number.isNaN(input.answered_at.getTime())
+      : input.answered_at?.trim()
+  );
   const text = haystack(input);
   const code = norm(input.hangup_cause_code);
 

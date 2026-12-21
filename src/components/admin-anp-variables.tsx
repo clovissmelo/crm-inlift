@@ -19,6 +19,8 @@ export function AdminAnpParametersSettings() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testDetails, setTestDetails] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,10 +75,44 @@ export function AdminAnpParametersSettings() {
     return fallback;
   }
 
+  async function testAnpConnection() {
+    setTesting(true);
+    setError(null);
+    setMessage(null);
+    setTestDetails([]);
+    try {
+      const res = await fetch("/api/admin/anp/test", { method: "POST" });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+        probes?: Array<{ ok: boolean; name: string; detail: string }>;
+      };
+      const details = (data.probes ?? []).map((p) => `${p.ok ? "OK" : "Falha"} — ${p.name}: ${p.detail}`);
+      setTestDetails(details);
+      if (!res.ok || !data.ok) {
+        setError(data.message ?? data.error ?? "Teste da ANP falhou");
+        return;
+      }
+      setMessage(data.message ?? "Conexão ANP OK");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível testar a ANP");
+    } finally {
+      setTesting(false);
+    }
+  }
+
   return (
     <>
       {message ? <div className="alert alert-info">{message}</div> : null}
       {error ? <div className="alert alert-error">{error}</div> : null}
+      {testDetails.length ? (
+        <ul className="muted" style={{ fontSize: "0.8125rem", margin: "0 0 1rem", paddingLeft: "1.2rem" }}>
+          {testDetails.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ) : null}
 
       <div className="panel" style={{ marginBottom: "1rem" }}>
         <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Fontes ANP no sistema</h2>
@@ -92,6 +128,14 @@ export function AdminAnpParametersSettings() {
             <strong>Produto → segmento + fluxo:</strong> cadastro em Produtos; o segmento listado vem de Segmentos ANP.
           </li>
         </ul>
+        <div style={{ marginTop: "0.85rem" }}>
+          <button className="btn" type="button" disabled={testing} onClick={() => void testAnpConnection()}>
+            {testing ? "Testando ANP…" : "Testar conexão com a ANP"}
+          </button>
+          <p className="muted" style={{ fontSize: "0.75rem", margin: "0.5rem 0 0" }}>
+            Consulta 1 página em Canoas/RS na API pública e, se configurado, o CSV de distribuidoras.
+          </p>
+        </div>
       </div>
 
       {loading ? <p className="muted">Carregando…</p> : null}

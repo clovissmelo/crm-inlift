@@ -11,7 +11,8 @@ export function Api4comTelephonyTopbarControl() {
 
   if (!session?.canDial) return null;
 
-  if (!session.telephonyConfigured || !webphone) {
+  const canOpenPhone = Boolean(webphone && (session.telephonyConfigured || session.isAdmin));
+  if (!canOpenPhone) {
     return (
       <div className="api4com-telephony-topbar-cluster">
         <Api4comCreditBalanceHint />
@@ -19,7 +20,7 @@ export function Api4comTelephonyTopbarControl() {
     );
   }
 
-  const wp = webphone;
+  const wp = webphone!;
   const online = wp.isRegistered;
   const busy = wp.status === "connecting" || wp.status === "loading";
   const offline = !online;
@@ -41,10 +42,18 @@ export function Api4comTelephonyTopbarControl() {
             ? "Ramal online — abrir discador"
             : busy
               ? "Telefonia conectando — abrir discador"
-              : "Telefonia desconectada — abrir discador para conectar"
+              : session.isAdmin && !session.telephonyConfigured
+                ? "Abrir discador e escolher ramal"
+                : "Telefonia desconectada — abrir discador para conectar"
         }
         title={
-          online ? "Ramal online — abrir discador" : busy ? "Conectando ramal…" : "Ramal desconectado — clique para conectar"
+          online
+            ? "Ramal online — abrir discador"
+            : busy
+              ? "Conectando ramal…"
+              : session.isAdmin && !session.telephonyConfigured
+                ? "Escolher ramal e conectar"
+                : "Ramal desconectado — clique para conectar"
         }
       >
         <Phone size={18} aria-hidden className="api4com-telephony-topbar-icon" />
