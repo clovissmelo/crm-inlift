@@ -29,6 +29,23 @@ export function mergeProfileTags(existing: string[], add: string): string[] {
   return [...set];
 }
 
+function foldProfileTag(tag: string): string {
+  return tag
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/** Contato cadastrado: tag com “decisor” indica perfil de decisão. */
+export function contactLayerFromProfileTags(raw: unknown): "decisor" | "outra" {
+  const tags = parseContactProfileTags(raw);
+  return tags.some((tag) => foldProfileTag(tag).includes("decisor")) ? "decisor" : "outra";
+}
+
+export function contactLayerLabel(layer: "decisor" | "outra"): string {
+  return layer === "decisor" ? "Decisor" : "Outra pessoa";
+}
+
 export function contactPayloadFromCaptureNotes(notes: CallScriptCaptureNote[]): {
   name: string;
   phone: string | null;

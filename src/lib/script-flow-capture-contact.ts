@@ -8,6 +8,7 @@ import { tryReenterProspeccaoAfterNewPhone } from "@/lib/call-strategy/queue-eva
 import { contactLayerFromScriptLog } from "@/lib/call-script-log";
 import { setContactAsPrimaryPhone } from "@/lib/contacts";
 import {
+  contactLayerFromProfileTags,
   contactPayloadFromCaptureNotes,
   mergeProfileTags,
   parseContactProfileTags
@@ -48,25 +49,51 @@ export async function enrichScriptLogEntryWithContactCreate(
     contactBlock.kind === "contact_register"
       ? contactBlock.contact_profile_tag?.trim() || "PERFIL DECISOR"
       : "PERFIL DECISOR";
+
+  if (entry.contact_register_mode === "existing" || (entry.selected_contact_id != null && entry.selected_contact_id > 0)) {
+    const selectedId = entry.selected_contact_id;
+    if (selectedId && selectedId > 0) {
+      const linked = await linkExistingContactFromScript(selectedId, call.client_id, previousLog, entry);
+      if (linked) {
+        return {
+          ...entry,
+          selected_contact_id: linked.id,
+          contact_register_mode: "existing",
+          contact_layer: entry.contact_layer ?? linked.layer
+        };
+      }
+    }
+    return { ...entry, contact_register_mode: "existing" };
+  }
+
   const payload = contactPayloadFromCaptureNotes(entry.capture_notes);
   if (!payload) return entry;
+
+  const newContactTag = entry.contact_layer === "outra" ? "" : tag;
 
   const prior = [...previousLog]
     .reverse()
     .find((e) => e.step_id === entry.step_id && e.action === "capture" && e.created_contact_id);
 
+  const logWithEntry = [...previousLog, { ...entry, at: "" }];
+
   if (prior?.created_contact_id) {
-    const updatedId = await updateContactFromCapture(prior.created_contact_id, call.client_id, payload, tag);
+    const updatedId = await updateContactFromCapture(
+      prior.created_contact_id,
+      call.client_id,
+      payload,
+      newContactTag
+    );
     if (updatedId) {
-      await maybeMarkCapturedContactPrimary(call.client_id, updatedId, previousLog);
+      await maybeMarkCapturedContactPrimary(call.client_id, updatedId, logWithEntry);
       return { ...entry, created_contact_id: updatedId };
     }
     return entry;
   }
 
-  const createdId = await insertContactFromCapture(call.client_id, payload, tag);
+  const createdId = await insertContactFromCapture(call.client_id, payload, newContactTag);
   if (createdId) {
-    await maybeMarkCapturedContactPrimary(call.client_id, createdId, previousLog);
+    await maybeMarkCapturedContactPrimary(call.client_id, createdId, logWithEntry);
     return { ...entry, created_contact_id: createdId };
   }
   return entry;
@@ -84,6 +111,27 @@ async function maybeMarkCapturedContactPrimary(
   } catch {
     /* telefone ausente ou contato inválido */
   }
+}
+
+async function linkExistingContactFromScript(
+  contactId: number,
+  clientId: number,
+  previousLog: CallScriptLogEntry[],
+  entry: Omit<CallScriptLogEntry, "at">
+): Promise<{ id: number; layer: "decisor" | "outra" } | null> {
+  const row = await get<{ id: number; profile_tags: unknown }>(
+    "SELECT id, profile_tags FROM contacts WHERE id = @id AND client_id = @clientId",
+    { id: contactId, clientId }
+  );
+  if (!row) return null;
+  const layer = entry.contact_layer === "decisor" || entry.contact_layer === "outra"
+    ? entry.contact_layer
+    : contactLayerFromProfileTags(row.profile_tags);
+  await maybeMarkCapturedContactPrimary(clientId, contactId, [
+    ...previousLog,
+    { ...entry, contact_layer: layer, at: "" }
+  ]);
+  return { id: contactId, layer };
 }
 
 async function insertContactFromCapture(

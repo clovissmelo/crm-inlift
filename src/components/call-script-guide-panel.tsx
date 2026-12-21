@@ -27,8 +27,46 @@ import {
   type ScriptScreen
 } from "@/lib/script-flow";
 import { spLocalDateTimeToIso } from "@/lib/datetime";
+import { formatPhoneDisplay } from "@/lib/format";
+import {
+  contactLayerFromProfileTags,
+  contactLayerLabel,
+  parseContactProfileTags
+} from "@/lib/script-flow-capture-contact-utils";
 import { CallDialContextBanner } from "@/components/call-dial-context-banner";
 import "./call-script-guide.css";
+
+type ScriptPickerContact = {
+  id: number;
+  name: string;
+  job_title: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  profile_tags: string[];
+};
+
+const SIMULATION_SCRIPT_CONTACTS: ScriptPickerContact[] = [
+  {
+    id: -101,
+    name: "Clóvis Melo",
+    job_title: "Sócio",
+    phone: "41999990000",
+    whatsapp: null,
+    profile_tags: ["PERFIL DECISOR"]
+  },
+  {
+    id: -102,
+    name: "Maria Oliveira",
+    job_title: "Gerente financeira",
+    phone: "41988880000",
+    whatsapp: null,
+    profile_tags: ["Outra pessoa"]
+  }
+];
+
+function contactPickerPhone(contact: ScriptPickerContact): string | null {
+  return contact.phone?.trim() || contact.whatsapp?.trim() || null;
+}
 
 export type ActiveCallForScript = {
   id: number;
@@ -101,6 +139,10 @@ export function CallScriptGuidePanel({
   const [meetingTime, setMeetingTime] = useState("");
   const [meetingInvalid, setMeetingInvalid] = useState(false);
   const [captureContactNotice, setCaptureContactNotice] = useState<string | null>(null);
+  const [contactPickMode, setContactPickMode] = useState<"pick" | "new">("pick");
+  const [newContactLayer, setNewContactLayer] = useState<"decisor" | "outra" | null>(null);
+  const [clientContacts, setClientContacts] = useState<ScriptPickerContact[]>([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
 
   useEffect(() => {
     handoffSentRef.current = false;
@@ -112,7 +154,60 @@ export function CallScriptGuidePanel({
     setMeetingDate("");
     setMeetingTime("");
     setMeetingInvalid(false);
+    setContactPickMode("pick");
+    setNewContactLayer(null);
+    setCaptureContactNotice(null);
   }, [stepId]);
+
+  const currentScreenForContacts = flow && stepId ? (flow.screens[stepId] ?? null) : null;
+  const needsContactPicker = Boolean(currentScreenForContacts && screenCreatesContact(currentScreenForContacts));
+
+  useEffect(() => {
+    if (!needsContactPicker) {
+      setClientContacts([]);
+      setContactsLoading(false);
+      return;
+    }
+    if (call.id < 0) {
+      setClientContacts(SIMULATION_SCRIPT_CONTACTS);
+      setContactsLoading(false);
+      return;
+    }
+    if (!call.client_id) {
+      setClientContacts([]);
+      setContactsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setContactsLoading(true);
+    void fetch(`/api/clients/${call.client_id}/contacts`, { credentials: "same-origin" })
+      .then((r) => r.json())
+      .then((data: { contacts?: Array<Partial<ScriptPickerContact> & { profile_tags?: unknown }> }) => {
+        if (cancelled) return;
+        const list = Array.isArray(data.contacts) ? data.contacts : [];
+        setClientContacts(
+          list
+            .filter((c) => c && Number.isFinite(Number(c.id)) && String(c.name ?? "").trim())
+            .map((c) => ({
+              id: Number(c.id),
+              name: String(c.name).trim(),
+              job_title: c.job_title ?? null,
+              phone: c.phone ?? null,
+              whatsapp: c.whatsapp ?? null,
+              profile_tags: parseContactProfileTags(c.profile_tags)
+            }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setClientContacts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setContactsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsContactPicker, stepId, call.id, call.client_id]);
 
   useEffect(() => {
     setLogCount(savedLog.length);
@@ -215,6 +310,8 @@ export function CallScriptGuidePanel({
     }
     if (data.contact_created?.id) {
       setCaptureContactNotice(`Contato #${data.contact_created.id} salvo na ficha do cliente.`);
+    } else if (payload.contact_register_mode === "existing" && payload.selected_contact_id) {
+      setCaptureContactNotice("Contato já cadastrado selecionado para esta ligação.");
     }
   }
 
@@ -259,6 +356,18 @@ export function CallScriptGuidePanel({
   }
 
   function goBack() {
+    if (screen && screenCreatesContact(screen) && contactPickMode === "new") {
+      setContactPickMode("pick");
+      setNewContactLayer(null);
+      setCaptureDraft((draft) => {
+        const next = { ...draft };
+        delete next.nome;
+        delete next.cargo;
+        delete next.telefone;
+        return next;
+      });
+      return;
+    }
     if (!flow || !canGoBack) return;
     handoffSentRef.current = false;
     setHandoffPending(false);
@@ -274,7 +383,12 @@ export function CallScriptGuidePanel({
     choiceLabel?: string,
     captureNotes?: CallScriptLogEntry["capture_notes"],
     scheduledMeetingAt?: string | null,
-    scheduledReturnAt?: string | null
+    scheduledReturnAt?: string | null,
+    contactMeta?: {
+      selected_contact_id?: number;
+      contact_register_mode?: "existing" | "new";
+      contact_layer?: "decisor" | "outra" | "ninguem";
+    }
   ) {
     if (!screen || !stepId) return;
     const payload: Omit<CallScriptLogEntry, "at"> = {
@@ -285,8 +399,11 @@ export function CallScriptGuidePanel({
       next_step_id: next,
       capture_notes: captureNotes,
       scheduled_meeting_at: scheduledMeetingAt ?? null,
-      scheduled_return_at: scheduledReturnAt ?? null
+      scheduled_return_at: scheduledReturnAt ?? null,
+      selected_contact_id: contactMeta?.selected_contact_id,
+      contact_register_mode: contactMeta?.contact_register_mode
     };
+    if (contactMeta?.contact_layer) payload.contact_layer = contactMeta.contact_layer;
     if (action === "choice" && choiceLabel?.trim() && screen.navigation.mode === "branch") {
       const layer = branchChoiceContactLayer(screen, choiceLabel.trim());
       if (layer) payload.contact_layer = layer;
@@ -400,20 +517,95 @@ export function CallScriptGuidePanel({
     const shouldCapture =
       screenHasFillableFields(screen) && (notes.length > 0 || screenCreatesContact(screen));
     if (shouldCapture) {
-      goNext(next, "capture", undefined, notes.length ? notes : undefined, meetingIso, returnIso);
+      goNext(
+        next,
+        "capture",
+        undefined,
+        notes.length ? notes : undefined,
+        meetingIso,
+        returnIso,
+        screenCreatesContact(screen)
+          ? { contact_register_mode: "new", contact_layer: newContactLayer ?? undefined }
+          : undefined
+      );
       return;
     }
     goNext(next, "next", undefined, undefined, meetingIso, returnIso);
   }
 
+  function captureNotesFromExistingContact(scr: ScriptScreen, contact: ScriptPickerContact) {
+    const notes: NonNullable<CallScriptLogEntry["capture_notes"]> = [];
+    for (const block of scr.blocks) {
+      if (block.kind === "notes") {
+        for (const f of block.fields) {
+          const value = (captureDraft[f.key] ?? "").trim();
+          if (!value) continue;
+          notes.push({
+            label: captureFieldRegistrationLabel(f, scriptContactLayer),
+            value,
+            field_key: f.key
+          });
+        }
+      }
+      if (block.kind === "contact_register") {
+        const phone = contactPickerPhone(contact);
+        const values: Record<string, string> = {
+          nome: contact.name.trim(),
+          cargo: contact.job_title?.trim() ?? "",
+          telefone: phone ?? ""
+        };
+        for (const f of contactRegisterFields(block)) {
+          const value = (values[f.key] ?? "").trim();
+          if (!value) continue;
+          notes.push({
+            label: captureFieldRegistrationLabel(f, scriptContactLayer),
+            value,
+            field_key: f.key
+          });
+        }
+      }
+    }
+    return notes;
+  }
+
+  function chooseExistingContact(contact: ScriptPickerContact) {
+    if (!screen || !flow || !stepId) return;
+    const notes = captureNotesFromExistingContact(screen, contact);
+    const next = sequentialNext(flow, stepId);
+    goNext(next, "capture", undefined, notes, undefined, undefined, {
+      contact_register_mode: "existing",
+      selected_contact_id: contact.id,
+      contact_layer: contactLayerFromProfileTags(contact.profile_tags)
+    });
+  }
+
+  function chooseNewContactLayer(layer: "decisor" | "outra") {
+    if (!screen || !flow || !stepId) return;
+    if (!(captureDraft.nome ?? "").trim()) {
+      setCaptureContactNotice("Informe o nome do contato.");
+      return;
+    }
+    setNewContactLayer(layer);
+    setCaptureContactNotice(null);
+    const notes = buildCaptureNotes(screen);
+    const next = sequentialNext(flow, stepId);
+    goNext(next, "capture", undefined, notes.length ? notes : undefined, undefined, undefined, {
+      contact_register_mode: "new",
+      contact_layer: layer
+    });
+  }
+
   const seqNext = screen && flow && stepId ? sequentialNext(flow, stepId) : null;
   const hasNextScreen = Boolean(seqNext && flow?.screens[seqNext]);
   const canSkipStep = Boolean(screen && screenAllowsSkip(screen));
+  const contactPickerActive = Boolean(screen && screenCreatesContact(screen) && contactPickMode === "pick");
+  const contactNewFormActive = Boolean(screen && screenCreatesContact(screen) && contactPickMode === "new");
+  const canUseBack = canGoBack || Boolean(screen && screenCreatesContact(screen) && contactPickMode === "new");
 
   function renderNavRow(nextButton: ReactNode) {
     return (
       <div className={`call-script-nav-row${canSkipStep ? " call-script-nav-row--with-skip" : ""}`}>
-        <button type="button" className="btn call-script-btn-back" disabled={!canGoBack} onClick={goBack}>
+        <button type="button" className="btn call-script-btn-back" disabled={!canUseBack} onClick={goBack}>
           <ChevronLeft size={18} aria-hidden />
           Voltar
         </button>
@@ -529,12 +721,62 @@ export function CallScriptGuidePanel({
                   );
                 }
                 if (block.kind === "contact_register") {
+                  if (contactPickMode === "pick") {
+                    return (
+                      <div key={block.id} className="call-script-contact-picker">
+                        <p className="call-script-contact-picker-lead">
+                          Escolha um contato já cadastrado ou cadastre um novo.
+                        </p>
+                        {contactsLoading ? (
+                          <p className="muted" style={{ fontSize: "0.875rem", margin: 0 }}>
+                            Carregando contatos…
+                          </p>
+                        ) : clientContacts.length === 0 ? (
+                          <p className="muted" style={{ fontSize: "0.875rem", margin: 0 }}>
+                            Nenhum contato cadastrado neste cliente.
+                          </p>
+                        ) : (
+                          <div className="call-script-actions call-script-contact-picker-list">
+                            {clientContacts.map((contact) => {
+                              const phone = contactPickerPhone(contact);
+                              return (
+                                <button
+                                  key={contact.id}
+                                  type="button"
+                                  className="btn btn-primary call-script-btn-choice call-script-contact-choice"
+                                  onClick={() => chooseExistingContact(contact)}
+                                >
+                                  <span className="call-script-contact-choice-name">{contact.name}</span>
+                                  <span className="call-script-contact-choice-meta">
+                                    {[
+                                      contactLayerLabel(contactLayerFromProfileTags(contact.profile_tags)),
+                                      contact.job_title?.trim() || null,
+                                      phone ? formatPhoneDisplay(phone) : null
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ") || "Sem telefone"}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="btn call-script-btn-choice call-script-contact-new"
+                          onClick={() => setContactPickMode("new")}
+                        >
+                          Cadastrar novo contato
+                        </button>
+                      </div>
+                    );
+                  }
                   return (
                     <div key={block.id} className="call-script-capture-fields call-script-contact-register-fields">
                       {contactRegisterFields(block).map((field) => (
                         <label key={field.key} className="call-script-capture-field">
                           <span className="label">
-                            {captureFieldRegistrationLabel(field, scriptContactLayer)}
+                            {field.key === "nome" ? "Nome *" : captureFieldRegistrationLabel(field, null)}
                           </span>
                           <input
                             className="input"
@@ -547,6 +789,25 @@ export function CallScriptGuidePanel({
                           />
                         </label>
                       ))}
+                      <div className="call-script-contact-picker">
+                        <p className="call-script-branch-q">Este contato é o decisor?</p>
+                        <div className="call-script-actions call-script-contact-picker-list">
+                          <button
+                            type="button"
+                            className="btn btn-primary call-script-btn-choice"
+                            onClick={() => chooseNewContactLayer("decisor")}
+                          >
+                            Sim, é o decisor
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary call-script-btn-choice"
+                            onClick={() => chooseNewContactLayer("outra")}
+                          >
+                            Não, é outra pessoa
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   );
                 }
@@ -574,8 +835,13 @@ export function CallScriptGuidePanel({
               })}
               {screenHasFillableFields(screen) ? (
                 <p className="muted call-script-capture-hint">
-                  Dados ficam na ligação e no complemento de registro.
-                  {screenCreatesContact(screen) ? (
+                  {contactPickerActive
+                    ? "Clique no contato para usar nesta ligação. O cadastro novo só aparece se essa opção for escolhida."
+                    : "Dados ficam na ligação e no complemento de registro."}
+                  {contactNewFormActive ? (
+                    <> Informe o nome e diga se este contato é o decisor.</>
+                  ) : null}
+                  {!contactPickerActive && !contactNewFormActive && screenCreatesContact(screen) ? (
                     <>
                       {" "}
                       Com nome preenchido, cria/atualiza contato no cliente
@@ -605,12 +871,24 @@ export function CallScriptGuidePanel({
                     ))}
                   </div>
                   <div className="call-script-nav-row">
-                    <button type="button" className="btn call-script-btn-back" disabled={!canGoBack} onClick={goBack}>
+                    <button type="button" className="btn call-script-btn-back" disabled={!canUseBack} onClick={goBack}>
                       <ChevronLeft size={18} aria-hidden />
                       Voltar
                     </button>
                   </div>
                 </>
+              ) : contactPickerActive || contactNewFormActive ? (
+                <div className={`call-script-nav-row${canSkipStep ? " call-script-nav-row--with-skip" : ""}`}>
+                  <button type="button" className="btn call-script-btn-back" disabled={!canUseBack} onClick={goBack}>
+                    <ChevronLeft size={18} aria-hidden />
+                    Voltar
+                  </button>
+                  {canSkipStep ? (
+                    <button type="button" className="btn call-script-btn-skip" onClick={skipSequential}>
+                      Pular
+                    </button>
+                  ) : null}
+                </div>
               ) : hasNextScreen || screenHasFillableFields(screen) ? (
                 renderNavRow(
                   <button type="button" className="btn btn-primary call-script-btn-next" onClick={() => advanceSequential()}>

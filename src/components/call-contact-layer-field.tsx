@@ -18,6 +18,7 @@ type Props = {
   invalid?: boolean;
   locked?: boolean;
   lockedLabel?: string;
+  lockedHint?: string;
 };
 
 export function CallContactLayerField({
@@ -27,7 +28,8 @@ export function CallContactLayerField({
   disabled,
   invalid,
   locked,
-  lockedLabel
+  lockedLabel,
+  lockedHint
 }: Props) {
   if (options.length === 0) return null;
 
@@ -40,7 +42,7 @@ export function CallContactLayerField({
         </p>
         {lockedLabel ? null : (
           <p className="muted" style={{ fontSize: "0.75rem", margin: "6px 0 0" }}>
-            Definido automaticamente pelo resultado da ligação e comercial.
+            {lockedHint ?? "Definido automaticamente pelo resultado da ligação e comercial."}
           </p>
         )}
       </div>

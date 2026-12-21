@@ -49,6 +49,9 @@ export type CallScriptLogEntry = {
   scheduled_return_at?: string | null;
   /** Contato criado/atualizado no cliente ao salvar esta anotação. */
   created_contact_id?: number;
+  /** Contato já cadastrado escolhido no roteiro (não cria outro). */
+  selected_contact_id?: number;
+  contact_register_mode?: "existing" | "new";
 };
 
 /** Última escolha do roteiro que define contato na ligação (Decisor / Outra / Ninguém). */
@@ -71,7 +74,7 @@ export function returnScheduleFromScriptLog(log: CallScriptLogEntry[]): string |
 export function contactLayerFromScriptLog(log: CallScriptLogEntry[]): "decisor" | "outra" | "ninguem" | null {
   for (let i = log.length - 1; i >= 0; i--) {
     const e = log[i]!;
-    if (e.action === "choice" && e.contact_layer) return e.contact_layer;
+    if ((e.action === "choice" || e.action === "capture") && e.contact_layer) return e.contact_layer;
   }
   return null;
 }

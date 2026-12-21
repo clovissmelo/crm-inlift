@@ -16,7 +16,9 @@ const bodySchema = z.object({
   contact_layer: z.enum(["decisor", "outra", "ninguem"]).optional(),
   scheduled_meeting_at: z.string().optional().nullable(),
   scheduled_return_at: z.string().optional().nullable(),
-  created_contact_id: z.number().int().positive().optional()
+  created_contact_id: z.number().int().positive().optional(),
+  selected_contact_id: z.number().int().positive().optional(),
+  contact_register_mode: z.enum(["existing", "new"]).optional()
 });
 
 const logEntrySchema = z.object({
@@ -32,7 +34,9 @@ const logEntrySchema = z.object({
   contact_layer: z.enum(["decisor", "outra", "ninguem"]).optional(),
   scheduled_meeting_at: z.string().optional().nullable(),
   scheduled_return_at: z.string().optional().nullable(),
-  created_contact_id: z.number().int().positive().optional()
+  created_contact_id: z.number().int().positive().optional(),
+  selected_contact_id: z.number().int().positive().optional(),
+  contact_register_mode: z.enum(["existing", "new"]).optional()
 });
 
 const replaceBodySchema = z.object({

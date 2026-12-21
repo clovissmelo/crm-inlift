@@ -492,7 +492,9 @@ export function ScriptFlowEditor({ body, onBodyChange, testSplitActive, onTestTo
                   {block.kind === "contact_register" ? (
                     <>
                       <p className="muted script-flow-field-hint">
-                        Na ligação: nome, cargo/função e telefone. A tag abaixo só orienta o cadastro no cliente.
+                        Na ligação: lista os contatos já cadastrados no cliente e a opção de cadastrar um novo. O
+                        formulário de nome, cargo e telefone só abre ao cadastrar. A tag abaixo só orienta o cadastro
+                        no cliente.
                       </p>
                       {contactRegisterFields(block).map((field) => (
                         <div key={field.key} className="filters-row script-flow-capture-row">

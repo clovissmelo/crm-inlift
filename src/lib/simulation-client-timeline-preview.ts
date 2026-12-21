@@ -46,16 +46,18 @@ export function simulatedContactsFromScriptLog(
   const byStep = new Map<string, SimulatedContactPreview>();
   for (const entry of log) {
     if (entry.action !== "capture" || !entry.capture_notes?.length) continue;
+    if (entry.contact_register_mode === "existing" || entry.selected_contact_id != null) continue;
     const screen = flow.screens[entry.step_id];
     if (!screen || !screenCreatesContact(screen)) continue;
     const payload = contactPayloadFromCaptureNotes(entry.capture_notes);
     if (!payload) continue;
-    const tag = screenContactTag(screen) ?? "PERFIL DECISOR";
+    const tag =
+      entry.contact_layer === "outra" ? "" : (screenContactTag(screen) ?? "PERFIL DECISOR");
     byStep.set(entry.step_id, {
       name: payload.name,
       job_title: payload.jobTitle,
       phone: payload.phone,
-      profile_tags: mergeProfileTags([], tag),
+      profile_tags: tag ? mergeProfileTags([], tag) : [],
       origin: CONTACT_ORIGIN.callScript,
       from_step_title: entry.step_title?.trim() || screen.title?.trim() || null
     });

@@ -84,6 +84,7 @@ export function CallThreeLayerRegistrationFields({
   contactLayerChoice,
   onContactLayerChoiceChange,
   contactLayerLocked,
+  contactLayerLockedHint,
   commercialTypes,
   allowedCommercialIds,
   commercialId,
@@ -106,6 +107,7 @@ export function CallThreeLayerRegistrationFields({
   contactLayerChoice: ContactLayerChoice | null;
   onContactLayerChoiceChange: (v: ContactLayerChoice) => void;
   contactLayerLocked?: boolean;
+  contactLayerLockedHint?: string;
   commercialTypes: CommercialOption[];
   allowedCommercialIds?: number[] | null;
   commercialId: string;
@@ -196,6 +198,7 @@ export function CallThreeLayerRegistrationFields({
           disabled={disabled}
           invalid={invalidFields?.contact}
           locked={contactLayerLocked}
+          lockedHint={contactLayerLockedHint}
           lockedLabel={
             contactLayerLocked && contactLayerChoice === "ninguem" && !callAnswered
               ? "Ninguém (não atendeu)"

@@ -709,7 +709,10 @@ export function Api4comCallResultForm({
       return;
     }
 
-    setContactLayerLocked(false);
+    const scriptLayer = contactLayerFromScriptLog(normalizeCallScriptLog(call?.script_flow_log));
+    if (scriptLayer !== "decisor" && scriptLayer !== "outra") {
+      setContactLayerLocked(false);
+    }
     const options = resolveContactLayerOptions({
       callAnswered: callWasAnswered,
       commercialSlug: commercial.slug,
@@ -724,7 +727,7 @@ export function Api4comCallResultForm({
       }
       return prev;
     });
-  }, [resultTypeId, resultTypes, resultLockedByIntegration, callWasAnswered, nenhumContatoType, compatMap]);
+  }, [resultTypeId, resultTypes, resultLockedByIntegration, callWasAnswered, nenhumContatoType, compatMap, call?.script_flow_log]);
 
   useEffect(() => {
     if (!contactLayerChoice) return;
@@ -752,7 +755,7 @@ export function Api4comCallResultForm({
     if (scriptContactPrefillKeyRef.current === key) return;
     scriptContactPrefillKeyRef.current = key;
     setContactLayerChoice(layer);
-    setContactLayerLocked(false);
+    setContactLayerLocked(layer === "decisor" || layer === "outra");
   }, [
     call,
     callWasAnswered,
@@ -1548,6 +1551,11 @@ export function Api4comCallResultForm({
               setFieldErrors((e) => ({ ...e, contact: false, personName: false }));
             }}
             contactLayerLocked={contactLayerLocked || contactLocked}
+            contactLayerLockedHint={
+              contactLayerLocked && (contactLayerChoice === "decisor" || contactLayerChoice === "outra")
+                ? "Definido no roteiro da ligação."
+                : undefined
+            }
             commercialTypes={bdrResultTypes.map((r) => {
               const effective = resolveEffectiveBdrRules(r, attendanceRules);
               return {
