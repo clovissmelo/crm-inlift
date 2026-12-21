@@ -21,6 +21,7 @@ export type DashboardWhatsAppReport = {
   no_interest: number;
   gatekeeper_block: number;
   return_requested: number;
+  demonstrated_interest: number;
   meetings_scheduled: number;
   meetings_today: number;
   period_key: DashboardPeriod;

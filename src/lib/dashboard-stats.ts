@@ -133,7 +133,7 @@ async function loadWhatsAppReport(
     JOIN clients c ON c.id = a.client_id
     JOIN approach_result_types rt ON rt.id = a.result_type_id
     WHERE ${approachFilter} AND a.channel = 'call'
-      AND rt.slug IN ('sem_interesse', 'falou_outra_pessoa', 'pediu_retorno', 'reuniao_agendada')
+      AND rt.slug IN ('sem_interesse', 'falou_outra_pessoa', 'pediu_retorno', 'reuniao_agendada', 'demonstrou_interesse')
     GROUP BY rt.slug
   `,
     params
@@ -166,6 +166,7 @@ async function loadWhatsAppReport(
     no_interest: bySlug.sem_interesse ?? 0,
     gatekeeper_block: bySlug.falou_outra_pessoa ?? 0,
     return_requested: bySlug.pediu_retorno ?? 0,
+    demonstrated_interest: bySlug.demonstrou_interesse ?? 0,
     meetings_scheduled: meetingsScheduled,
     meetings_today: meetingsToday,
     period_key: period,

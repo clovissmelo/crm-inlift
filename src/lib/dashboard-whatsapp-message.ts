@@ -14,18 +14,22 @@ function fmt(n: number): string {
   return String(n);
 }
 
-function fmtMeetingsTotal(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
 function pct(num: number, den: number): string {
   if (den <= 0) return "0,0%";
   return `${((100 * num) / den).toFixed(1).replace(".", ",")}%`;
 }
 
-function formatProductNamesLine(names: string[]): string {
+function waBulletWithPct(label: string, value: string, percent: string): string {
+  return `• ${label}: ${waBold(value)} - ${percent}`;
+}
+
+function formatProductsLine(labels: DashboardWhatsAppFilterLabels): string {
+  const names = labels.all_products
+    ? (labels.product_names ?? []).map((n) => n.trim()).filter(Boolean)
+    : [labels.product.trim()].filter(Boolean);
   if (names.length === 0) return waLabel(WA.package, "Produtos", "—");
-  return `${WA.package} Produtos: ${names.map((n) => waBold(n)).join(" • ")}`;
+  const title = names.length === 1 ? "Produto" : "Produtos";
+  return `${WA.package} ${title}: ${names.map((n) => waBold(n)).join(" • ")}`;
 }
 
 export function buildDashboardWhatsAppMessage(
@@ -33,64 +37,32 @@ export function buildDashboardWhatsAppMessage(
   labels: DashboardWhatsAppFilterLabels
 ): string {
   const {
-    leads_worked,
     calls_made,
-    calls_rang,
     calls_answered,
     decision_maker_contacts,
-    call_error,
-    call_no_answer,
-    no_interest,
-    gatekeeper_block,
-    return_requested,
-    meetings_scheduled,
-    meetings_by_product
+    demonstrated_interest,
+    meetings_scheduled
   } = report;
 
   const lines: string[] = [
     waHeading(WA.chart, "Fechamento Comercial"),
+    waLabel(WA.calendar, "Período", labels.period),
     waLabel(WA.person, "BDR", labels.bdr),
-    waLabel(WA.calendar, "Período", labels.period)
-  ];
-
-  if (labels.all_products) {
-    lines.push(formatProductNamesLine(labels.product_names ?? []));
-  } else {
-    lines.push(waLabel(WA.package, "Produto", labels.product));
-  }
-
-  lines.push(
+    formatProductsLine(labels),
     "",
     waHeading(WA.phone, "Prospecção"),
-    waBullet("Leads trabalhados", fmt(leads_worked)),
     waBullet("Ligações realizadas", fmt(calls_made)),
-    waBullet("Ligações que chamaram", fmt(calls_rang)),
-    waBullet("Ligações atendidas", fmt(calls_answered)),
-    waBullet("Contatos com decisores", fmt(decision_maker_contacts)),
+    waBulletWithPct("Ligações atendidas", fmt(calls_answered), pct(calls_answered, calls_made)),
+    waBulletWithPct(
+      "Contatos com decisores",
+      fmt(decision_maker_contacts),
+      pct(decision_maker_contacts, calls_answered)
+    ),
     "",
-    waHeading(WA.phone, "Resultado das ligações"),
-    waBullet("Erro na ligação", fmt(call_error)),
-    waBullet("Chamou e não atendeu", fmt(call_no_answer)),
-    waBullet("Atendidas", fmt(calls_answered)),
-    "",
-    waHeading(WA.target, "Resultado dos contatos"),
-    waBullet("Sem interesse", fmt(no_interest)),
-    waBullet("Bloqueio por intermediário", fmt(gatekeeper_block)),
-    waBullet("Retorno solicitado", fmt(return_requested)),
-    waBullet("Reuniões agendadas", fmt(meetings_scheduled)),
-    "",
-    waHeading(WA.trending, "Conversão"),
-    waBullet("Ligações que chamaram", pct(calls_rang, calls_made)),
-    waBullet("Ligações atendidas", pct(calls_answered, calls_rang)),
-    waBullet("Acesso ao decisor", pct(decision_maker_contacts, calls_answered)),
-    waBullet("Leads → Reunião", pct(meetings_scheduled, leads_worked)),
-    "",
-    `${WA.trophy} ${waBold(`${fmtMeetingsTotal(meetings_scheduled)} reuniões agendadas`)}`
-  );
-
-  for (const row of meetings_by_product) {
-    lines.push(`• ${row.product_name}: ${waBold(String(row.count))}`);
-  }
+    waHeading(WA.target, "Resultados comerciais"),
+    waBullet("Demonstraram interesse", fmt(demonstrated_interest ?? 0)),
+    waBullet("Reuniões agendadas", fmt(meetings_scheduled))
+  ];
 
   return prepareWhatsAppMessage(lines.join("\n"));
 }
