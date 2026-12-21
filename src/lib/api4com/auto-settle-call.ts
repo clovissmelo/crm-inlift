@@ -1,4 +1,4 @@
-import { dismissPendingCallResult, getCallById } from "@/lib/api4com/calls";
+import { getCallById } from "@/lib/api4com/calls";
 import { callRequiresComplementRegistration } from "@/lib/api4com/call-registration";
 import { persistCallTechnicalResult } from "@/lib/api4com/persist-technical-result";
 import { tryServerAutoRegisterNoContact } from "@/lib/attendance/auto-register-no-contact";
@@ -42,8 +42,11 @@ export async function autoSettleApi4comCall(callId: number, userId: number): Pro
       })
     : false;
 
+  // Não dispensar pendência sem abordagem: isso some a ligação do dashboard
+  // (Abordagens/Ligações só contam approaches). Mantém aberto para o BDR registrar
+  // ou para um próximo settle auto-registrar sem contato.
   if (!requires_complement && fresh?.result_pending && !fresh.approach_id) {
-    await dismissPendingCallResult(callId, userId);
+    return { registered: false, requires_complement: true };
   }
 
   return { registered: false, requires_complement };

@@ -170,7 +170,9 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
         const settleRes = await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
         if (settleRes.ok) {
           const data = (await settleRes.json()) as { requires_complement?: boolean; registered?: boolean };
-          if (data.registered || !data.requires_complement) {
+          // Só fecha sozinho se já registrou abordagem (ex.: sem contato automático).
+          // Ligação encerrada sem approach precisa do complemento — senão some do dashboard.
+          if (data.registered) {
             autoOpenedRef.current.add(callId);
             holdResultCallIdRef.current = null;
             setResultCallId(null);
@@ -227,7 +229,7 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   }, [activeCall?.id, activeCall?.product_id]);
 
   useEffect(() => {
-    if (!canDial || !onProspeccaoPage || activeCall) return;
+    if (!canDial || activeCall || resultCallId != null) return;
     for (const call of pending) {
       if (autoOpenedRef.current.has(call.id)) continue;
       autoOpenedRef.current.add(call.id);
@@ -240,8 +242,8 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
         try {
           const settleRes = await fetch(`/api/api4com/calls/${call.id}/auto-settle`, { method: "POST" });
           if (settleRes.ok) {
-            const data = (await settleRes.json()) as { requires_complement?: boolean };
-            if (!data.requires_complement) {
+            const data = (await settleRes.json()) as { requires_complement?: boolean; registered?: boolean };
+            if (data.registered) {
               void refreshPending();
               return;
             }
@@ -254,18 +256,14 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
       })();
       break;
     }
-  }, [pending, canDial, onProspeccaoPage, activeCall, refreshPending]);
+  }, [pending, canDial, activeCall, resultCallId, refreshPending]);
 
   useEffect(() => {
-    if (onProspeccaoPage && !onWarmScreenPage) {
-      setResultCallId(null);
-      return;
-    }
     if (onWarmScreenPage) {
       setPanelCollapsed(false);
       void refreshActiveCall();
     }
-  }, [onProspeccaoPage, onWarmScreenPage, refreshActiveCall]);
+  }, [onWarmScreenPage, refreshActiveCall]);
 
   useEffect(() => {
     if (resultCallId == null) return;
@@ -300,7 +298,7 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
         const settleRes = await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
         if (settleRes.ok) {
           const data = (await settleRes.json()) as { requires_complement?: boolean; registered?: boolean };
-          if (data.registered || !data.requires_complement) {
+          if (data.registered) {
             autoOpenedRef.current.add(callId);
             setResultCallId(null);
             setPanelCollapsed(true);
@@ -325,7 +323,7 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
 
   const pendingCount = pending.length;
   const showPendingHint =
-    canDial && onProspeccaoPage && pendingCount > 0 && panelMode !== "result" && !activeCall;
+    canDial && pendingCount > 0 && panelMode !== "result" && !activeCall;
 
   return (
     <Api4comWebphoneProvider user={user} canDial={canDial}>
