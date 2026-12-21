@@ -194,10 +194,12 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
     return subscribeCrmCallEnded(({ callRecordId }) => {
       const endedId = callRecordId ?? activeCallRef.current?.id ?? null;
       void (async () => {
-        await refreshActiveCall();
+        // Abre o complemento ANTES de limpar a call ativa — evita sumir o painel no hangup.
         if (endedId != null) {
           await settleEndedCall(endedId);
+          await refreshActiveCall();
         } else {
+          await refreshActiveCall();
           await refreshPending();
         }
       })();
@@ -268,12 +270,9 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   useEffect(() => {
     if (resultCallId == null) return;
     if (activeCall?.id === resultCallId) return;
-    if (holdResultCallIdRef.current === resultCallId) {
-      if (pending.some((p) => p.id === resultCallId)) {
-        holdResultCallIdRef.current = null;
-      }
-      return;
-    }
+    // Mantém o complemento aberto após desligar até o BDR fechar/salvar —
+    // não derruba só porque /pending ainda não refletiu o hangup.
+    if (holdResultCallIdRef.current === resultCallId) return;
     if (!pending.some((p) => p.id === resultCallId)) {
       setResultCallId(null);
     }
@@ -317,6 +316,7 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
 
   function closeResultPanel() {
     if (resultCallId != null) autoOpenedRef.current.add(resultCallId);
+    if (holdResultCallIdRef.current === resultCallId) holdResultCallIdRef.current = null;
     setResultCallId(null);
     void refreshPending();
   }
@@ -387,7 +387,11 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
           resultCallId={resultCallId}
           products={products}
           onResultClose={closeResultPanel}
-          onResultCompleted={() => void refreshPending()}
+          onResultCompleted={() => {
+            if (holdResultCallIdRef.current != null) holdResultCallIdRef.current = null;
+            setResultCallId(null);
+            void refreshPending();
+          }}
           onScriptFlowComplete={handleScriptFlowComplete}
         />
       ) : null}

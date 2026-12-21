@@ -447,11 +447,29 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
     await clearPendingOnSiblingCalls(callId);
   }
 
+  // Se estava em curso ou já tinha roteiro, garante answered_at para o complemento não sumir.
+  const hadScript = normalizeCallScriptLog(row.script_flow_log).length > 0;
+  const forceAnswered = row.status === "in_progress" || hadScript || Boolean(row.answered_at);
+
   await run(
     `
       UPDATE api4com_calls SET
         status = 'completed',
         ended_at = COALESCE(ended_at, @now),
+        answered_at = CASE
+          WHEN @forceAnswered THEN COALESCE(answered_at, started_at, @now)
+          ELSE answered_at
+        END,
+        duration_seconds = COALESCE(
+          duration_seconds,
+          CASE
+            WHEN started_at IS NOT NULL THEN GREATEST(
+              0,
+              EXTRACT(EPOCH FROM (@now::timestamptz - started_at::timestamptz))::int
+            )
+            ELSE NULL
+          END
+        ),
         result_pending = CASE WHEN @resultPending THEN true ELSE result_pending END,
         hangup_cause_label = COALESCE(hangup_cause_label, @msg),
         updated_at = @now
@@ -462,6 +480,7 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
       userId,
       now,
       resultPending,
+      forceAnswered,
       msg: "Encerrada pelo usuário no discador."
     }
   );

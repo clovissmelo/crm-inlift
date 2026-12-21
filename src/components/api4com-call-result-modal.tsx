@@ -603,17 +603,16 @@ export function Api4comCallResultForm({
     scriptMeetingPrefillRef.current = "";
   }, [callId, simulation?.scriptFlowLog]);
 
-  const callWasAnswered = useMemo(
-    () =>
-      call
-        ? callRequiresComplementRegistration({
-            answered_at: call.answered_at,
-            technical_slug: technicalSlug ?? call.technical_slug,
-            duration_seconds: call.duration_seconds
-          })
-        : false,
-    [call, technicalSlug]
-  );
+  const callWasAnswered = useMemo(() => {
+    if (!call) return false;
+    // Roteiro percorrido = houve atendimento; hangup às vezes chega sem answered_at/duration.
+    if (normalizeCallScriptLog(call.script_flow_log).length > 0) return true;
+    return callRequiresComplementRegistration({
+      answered_at: call.answered_at,
+      technical_slug: technicalSlug ?? call.technical_slug,
+      duration_seconds: call.duration_seconds
+    });
+  }, [call, technicalSlug]);
 
   const isUnlinkedManualCall = Boolean(callWasAnswered && call && !call.client_id && !isSimulation);
 
@@ -671,12 +670,19 @@ export function Api4comCallResultForm({
 
     void (async () => {
       try {
-        await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
+        const settleRes = await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
+        if (settleRes.ok) {
+          const data = (await settleRes.json()) as { registered?: boolean };
+          // Só fecha sozinho se já gravou abordagem (ex.: sem contato automático).
+          // Hangup sem answered_at/duration não pode sumir com o complemento.
+          if (data.registered) {
+            onCompleted();
+            onClose();
+          }
+        }
       } catch {
-        /* ignore */
+        /* mantém o complemento aberto para o BDR registrar */
       }
-      onCompleted();
-      onClose();
     })();
   }, [active, callId, contextLoading, call, callWasAnswered, step, onClose, onCompleted, isSimulation]);
 
