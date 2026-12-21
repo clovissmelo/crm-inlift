@@ -630,7 +630,41 @@ export async function listActiveCallsForUser(userId: number) {
   return manual;
 }
 
+/**
+ * Reabre ligações encerradas sem abordagem (ex.: hangup antigo em failed + dismiss).
+ * Sem isso a ligação some da fila e o dashboard não conta — o lead fica em "Primeiro contato".
+ */
+export async function reopenOrphanedEndedCallsForUser(userId: number): Promise<number> {
+  const since = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString();
+  const now = nowIso();
+  const updated = await all<{ id: number }>(
+    `
+      UPDATE api4com_calls c
+      SET
+        result_pending = true,
+        status = CASE
+          WHEN c.status IN ('failed', 'canceled', 'cancelled', 'busy', 'no_answer') THEN 'completed'
+          ELSE c.status
+        END,
+        updated_at = @now
+      WHERE c.user_id = @userId
+        AND c.approach_id IS NULL
+        AND c.client_id IS NOT NULL
+        AND c.ended_at IS NOT NULL
+        AND c.ended_at >= @since
+        AND c.result_pending = false
+        AND c.status NOT IN ('initiating', 'ringing', 'in_progress')
+        ${SQL_EXCLUDE_WARM_SCREEN_CALLS}
+      RETURNING c.id
+    `,
+    { userId, since, now, warmScreenPurpose: WARM_SCREEN_PURPOSE }
+  );
+  return updated.length;
+}
+
 export async function listPendingCallsForUser(userId: number) {
+  await reopenOrphanedEndedCallsForUser(userId);
+
   return all<
     Api4comCallRow & {
       client_name: string | null;
