@@ -1,4 +1,4 @@
-import { get, all, nowIso, run } from "@/lib/db";
+import { get, all, nowIso, run, initDb, getSqlClient } from "@/lib/db";
 import { api4comFindCall, api4comHangupCall, api4comStartCall } from "@/lib/api4com/client";
 import { WARM_SCREEN_PURPOSE } from "@/lib/warm-screen/constants";
 import {
@@ -140,35 +140,35 @@ export type Api4comCallRow = {
 };
 
 export async function appendCallScriptLog(callId: number, userId: number, entry: Omit<CallScriptLogEntry, "at">) {
-  const row = await get<{ script_flow_log: unknown; status: string }>(
-    `
+  await initDb();
+  const sql = getSqlClient();
+  return sql.begin(async (tx) => {
+    const rows = await tx<{ script_flow_log: unknown; status: string }[]>`
       SELECT script_flow_log, status FROM api4com_calls
-      WHERE id = @id AND user_id = @userId
-    `,
-    { callId, userId }
-  );
-  if (!row) throw new Error("Chamada não encontrada");
-  if (!["initiating", "ringing", "in_progress"].includes(row.status)) {
-    throw new Error("O roteiro só pode ser atualizado enquanto a ligação estiver ativa.");
-  }
-  const prev = normalizeCallScriptLog(row.script_flow_log);
-  const { enrichScriptLogEntryWithContactCreate } = await import("@/lib/script-flow-capture-contact");
-  const enriched = await enrichScriptLogEntryWithContactCreate(callId, entry, prev);
-  const next: CallScriptLogEntry[] = [
-    ...prev,
-    {
-      ...enriched,
-      at: nowIso()
+      WHERE id = ${callId} AND user_id = ${userId}
+      FOR UPDATE
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("Chamada não encontrada");
+    if (!["initiating", "ringing", "in_progress"].includes(row.status)) {
+      throw new Error("O roteiro só pode ser atualizado enquanto a ligação estiver ativa.");
     }
-  ];
-  await run(
-    `
-      UPDATE api4com_calls SET script_flow_log = @log::jsonb, updated_at = @now
-      WHERE id = @id AND user_id = @userId
-    `,
-    { id: callId, userId, log: JSON.stringify(next), now: nowIso() }
-  );
-  return next;
+    const prev = normalizeCallScriptLog(row.script_flow_log);
+    const { enrichScriptLogEntryWithContactCreate } = await import("@/lib/script-flow-capture-contact");
+    const enriched = await enrichScriptLogEntryWithContactCreate(callId, entry, prev);
+    const next: CallScriptLogEntry[] = [
+      ...prev,
+      {
+        ...enriched,
+        at: nowIso()
+      }
+    ];
+    await tx`
+      UPDATE api4com_calls SET script_flow_log = ${tx.json(JSON.parse(JSON.stringify(next)))}, updated_at = ${nowIso()}
+      WHERE id = ${callId} AND user_id = ${userId}
+    `;
+    return next;
+  });
 }
 
 export async function replaceCallScriptLog(callId: number, userId: number, log: CallScriptLogEntry[]) {

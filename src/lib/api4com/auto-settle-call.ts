@@ -13,7 +13,8 @@ export async function autoSettleApi4comCall(callId: number, userId: number): Pro
 
   await persistCallTechnicalResult(callId);
 
-  const registered = await tryServerAutoRegisterNoContact(callId);
+  // Enquanto a ligação segue ativa, o BDR ainda pode estar no roteiro.
+  const registered = row.ended_at ? await tryServerAutoRegisterNoContact(callId) : false;
   if (registered) {
     return { registered: true, requires_complement: false };
   }

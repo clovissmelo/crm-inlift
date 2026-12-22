@@ -8,6 +8,7 @@ import { type ActiveCallForScript } from "@/components/call-script-guide-panel";
 import { subscribeCrmCallEnded } from "@/lib/api4com/call-ui-events";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
 import { tryAutoRegisterApi4comCall } from "@/lib/api4com/auto-register-call";
+import { normalizeCallScriptLog } from "@/lib/call-script-log";
 import { pickCallScriptBody } from "@/lib/pick-call-script";
 import type { Product, User } from "@/lib/types";
 
@@ -95,8 +96,20 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   const [resultCallId, setResultCallId] = useState<number | null>(null);
   const activeCallRef = useRef<ActiveCallForScript | null>(null);
   activeCallRef.current = activeCall;
+  const activeFetchSeqRef = useRef(0);
   /** Evita fechar o complemento antes do /pending refletir o hangup. */
   const holdResultCallIdRef = useRef<number | null>(null);
+
+  function mergeActiveCall(prev: ActiveCallForScript | null, next: ActiveCallForScript | null) {
+    if (!next) return null;
+    if (!prev || prev.id !== next.id) return next;
+    const prevLog = normalizeCallScriptLog(prev.script_flow_log);
+    const nextLog = normalizeCallScriptLog(next.script_flow_log);
+    return {
+      ...next,
+      script_flow_log: nextLog.length >= prevLog.length ? nextLog : prevLog
+    };
+  }
 
   const refreshPending = useCallback(async () => {
     if (!canDial) return;
@@ -111,8 +124,10 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
       setActiveCall(null);
       return;
     }
+    const seq = ++activeFetchSeqRef.current;
     if (isWarmScreenPath(pathname)) {
       const res = await fetch("/api/warm-screen/assisted-call");
+      if (seq !== activeFetchSeqRef.current) return;
       if (!res.ok) {
         setActiveCall(null);
         setCallScriptBody(null);
@@ -122,8 +137,9 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
         activeCall?: ActiveCallForScript | null;
         resultCallId?: number | null;
       };
+      if (seq !== activeFetchSeqRef.current) return;
       const next = data.activeCall ?? null;
-      setActiveCall(next);
+      setActiveCall((prev) => mergeActiveCall(prev, next));
       if (data.resultCallId != null) {
         setResultCallId(data.resultCallId);
         setPanelCollapsed(false);
@@ -132,10 +148,12 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
       return;
     }
     const res = await fetch("/api/api4com/calls/active");
+    if (seq !== activeFetchSeqRef.current) return;
     if (!res.ok) return;
     const data = (await res.json()) as { items: ActiveCallForScript[] };
+    if (seq !== activeFetchSeqRef.current) return;
     const next = data.items?.[0] ?? null;
-    setActiveCall(next);
+    setActiveCall((prev) => mergeActiveCall(prev, next));
     if (!next) setCallScriptBody(null);
   }, [canDial, pathname]);
 
@@ -288,27 +306,10 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
           : null;
 
   const handleScriptFlowComplete = useCallback(() => {
-    if (!activeCall) return;
-    const callId = activeCall.id;
-    setResultCallId(callId);
-    setPanelCollapsed(false);
-    void (async () => {
-      try {
-        const settleRes = await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
-        if (settleRes.ok) {
-          const data = (await settleRes.json()) as { requires_complement?: boolean; registered?: boolean };
-          if (data.registered) {
-            autoOpenedRef.current.add(callId);
-            setResultCallId(null);
-            setPanelCollapsed(true);
-            void refreshPending();
-          }
-        }
-      } catch {
-        /* mantém complemento aberto para preenchimento manual */
-      }
-    })();
-  }, [activeCall, refreshPending]);
+    // Ligação real: o roteiro concluído fica na tela até o desligamento.
+    // Abrir o complemento agora desmonta o script e ele pode remontar do início.
+    if (!activeCall || activeCall.id > 0) return;
+  }, [activeCall]);
   const showSidePanel =
     canDial &&
     panelMode != null &&

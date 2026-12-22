@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen } from "luci
 import {
   contactLayerFromScriptLog,
   normalizeCallScriptLog,
+  scriptLogReachedEnd,
   type CallScriptLogEntry
 } from "@/lib/call-script-log";
 import { ApproachMinimalScheduleField } from "@/components/approach-minimal-schedule-field";
@@ -136,6 +137,9 @@ export function CallScriptGuidePanel({
   const hydratedCallIdRef = useRef<number | null>(null);
   const logOwnedRef = useRef(false);
   const [stepId, setStepId] = useState<string | null>(null);
+  const [scriptCompleted, setScriptCompleted] = useState(() => scriptLogReachedEnd(incomingLog));
+  const scriptCompletedRef = useRef(scriptCompleted);
+  scriptCompletedRef.current = scriptCompleted;
   const [logCount, setLogCount] = useState(incomingLog.length);
 
   savedLogRef.current = savedLog;
@@ -228,15 +232,29 @@ export function CallScriptGuidePanel({
       hydratedCallIdRef.current = call.id;
       logOwnedRef.current = false;
       adoptLog(incomingLog);
+      setScriptCompleted(scriptLogReachedEnd(incomingLog));
       return;
     }
-    // Depois do primeiro Próximo, o painel manda no roteiro. O poll de 1,5s pode trazer o log anterior.
+    // Depois do primeiro Próximo, o painel manda no roteiro. O poll pode trazer o log anterior ou vazio.
+    if (incomingLog.length > savedLogRef.current.length) {
+      adoptLog(incomingLog);
+      if (scriptLogReachedEnd(incomingLog)) setScriptCompleted(true);
+      return;
+    }
     if (logOwnedRef.current) return;
-    if (savedLogRef.current.length === 0 && incomingLog.length > 0) adoptLog(incomingLog);
+    if (savedLogRef.current.length === 0 && incomingLog.length > 0) {
+      adoptLog(incomingLog);
+      setScriptCompleted(scriptLogReachedEnd(incomingLog));
+    }
   }, [call.id, incomingLog]);
 
   useEffect(() => {
     setLogCount(savedLog.length);
+    if (scriptCompletedRef.current || scriptLogReachedEnd(savedLog)) {
+      setScriptCompleted(true);
+      setStepId(null);
+      return;
+    }
     if (!flow) {
       setStepId(null);
       return;
@@ -246,7 +264,7 @@ export function CallScriptGuidePanel({
       return;
     }
     setStepId(stepIdFromLog(savedLog, flow));
-  }, [flow, call.id, scriptBody, savedLog]);
+  }, [flow, call.id, scriptBody, savedLog, scriptCompleted]);
 
   useEffect(() => {
     if (!stepId || !flow) {
@@ -277,7 +295,7 @@ export function CallScriptGuidePanel({
   useEffect(() => {
     if (!scriptReady) return;
     if (!scriptBody || !flow) {
-      maybeOpenRegistrationHandoff();
+      if (call.id < 0) maybeOpenRegistrationHandoff();
       return;
     }
   }, [scriptReady, scriptBody, flow, call.id]);
@@ -285,8 +303,14 @@ export function CallScriptGuidePanel({
   function maybeOpenRegistrationHandoff() {
     if (handoffSentRef.current) return;
     handoffSentRef.current = true;
-    setHandoffPending(true);
-    onScriptFlowComplete?.();
+    setScriptCompleted(true);
+    setStepId(null);
+    // Simulador abre o complemento na hora. Na ligação real o painel permanece
+    // no roteiro concluído até o desligamento — senão o script remonta do início.
+    if (call.id < 0) {
+      setHandoffPending(true);
+      onScriptFlowComplete?.();
+    }
   }
 
   const vars = useMemo(
@@ -330,7 +354,8 @@ export function CallScriptGuidePanel({
       log?: CallScriptLogEntry[];
       contact_created?: { id: number; step_id: string };
     };
-    if (data.log) {
+    // Respostas fora de ordem não podem encolher o roteiro já avançado na tela.
+    if (data.log && data.log.length >= savedLogRef.current.length) {
       adoptLog(data.log, true);
       onLogUpdated?.(data.log);
     }
@@ -356,7 +381,8 @@ export function CallScriptGuidePanel({
     );
   }
 
-  const screen: ScriptScreen | null = flow && stepId ? (flow.screens[stepId] ?? null) : null;
+  const screen: ScriptScreen | null =
+    !scriptCompleted && flow && stepId ? (flow.screens[stepId] ?? null) : null;
   const isSimulation = call.id < 0;
   const showStepTitleBanner = isSimulation && screen;
   const canGoBack = savedLog.length > 0;
@@ -397,6 +423,8 @@ export function CallScriptGuidePanel({
     if (!flow || !canGoBack) return;
     handoffSentRef.current = false;
     setHandoffPending(false);
+    scriptCompletedRef.current = false;
+    setScriptCompleted(false);
     const prev = savedLogRef.current;
     const trimmed = prev.slice(0, -1);
     adoptLog(trimmed, true);
@@ -444,7 +472,6 @@ export function CallScriptGuidePanel({
       onLogUpdated?.(nextLog);
       if (next && flow?.screens[next]) setStepId(next);
       else {
-        setStepId(null);
         maybeOpenRegistrationHandoff();
       }
       return;
@@ -459,7 +486,6 @@ export function CallScriptGuidePanel({
     void persistLog(payload);
     if (next && flow?.screens[next]) setStepId(next);
     else {
-      setStepId(null);
       maybeOpenRegistrationHandoff();
     }
   }
@@ -468,6 +494,8 @@ export function CallScriptGuidePanel({
     if (!flow) return;
     handoffSentRef.current = false;
     setHandoffPending(false);
+    scriptCompletedRef.current = false;
+    setScriptCompleted(false);
     const restartEntry: CallScriptLogEntry = {
       at: new Date().toISOString(),
       step_id: stepId ?? flow.start,
@@ -688,7 +716,19 @@ export function CallScriptGuidePanel({
           ) : (
             <CallDialContextBanner callId={call.id} compact />
           )}
-          {!flow || !screen ? (
+          {scriptCompleted ? (
+            <div>
+              <p className="muted">
+                Roteiro concluído. A ligação continua até você desligar; o complemento de registro abre em seguida.
+              </p>
+              <div className="call-script-nav-row">
+                <button type="button" className="btn call-script-btn-back" disabled={!canGoBack} onClick={goBack}>
+                  <ChevronLeft size={18} aria-hidden />
+                  Voltar
+                </button>
+              </div>
+            </div>
+          ) : !flow || !screen ? (
             <p className="muted">
               {!scriptBody
                 ? "Nenhum script de ligação ativo para este produto. Cadastre em Abordagens."

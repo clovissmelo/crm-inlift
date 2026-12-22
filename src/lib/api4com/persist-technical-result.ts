@@ -9,6 +9,7 @@ type CallSignals = {
   duration_seconds: number | null;
   answered_at: string | null;
   started_at: string | null;
+  ended_at: string | null;
   approach_id: number | null;
   script_flow_log: unknown;
 };
@@ -17,7 +18,7 @@ type CallSignals = {
 export async function persistCallTechnicalResult(callId: number) {
   const row = await get<CallSignals & { metadata_json: string | null }>(
     `
-      SELECT id, hangup_cause_code, hangup_cause_label, duration_seconds, answered_at, started_at,
+      SELECT id, hangup_cause_code, hangup_cause_label, duration_seconds, answered_at, started_at, ended_at,
         approach_id, metadata_json, script_flow_log
       FROM api4com_calls WHERE id = @id
     `,
@@ -93,7 +94,7 @@ export async function persistCallTechnicalResult(callId: number) {
     );
   }
 
-  if (!isWarmScreen && !row.approach_id && matched && !matched.answered) {
+  if (!isWarmScreen && row.ended_at && !row.approach_id && matched && !matched.answered) {
     const { tryServerAutoRegisterNoContact } = await import("@/lib/attendance/auto-register-no-contact");
     await tryServerAutoRegisterNoContact(callId);
   }

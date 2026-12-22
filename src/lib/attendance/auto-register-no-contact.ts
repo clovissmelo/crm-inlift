@@ -31,6 +31,8 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
     { id: callId }
   );
   if (!call?.client_id || call.approach_id) return false;
+  // Ligação ainda em curso: o roteiro pode terminar antes do desligamento.
+  if (!call.ended_at) return false;
 
   const dup = await get<{ id: number }>(
     "SELECT id FROM approaches WHERE api4com_call_row_id = @callId LIMIT 1",

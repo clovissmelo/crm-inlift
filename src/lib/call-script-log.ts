@@ -71,6 +71,14 @@ export function returnScheduleFromScriptLog(log: CallScriptLogEntry[]): string |
   return null;
 }
 
+/** Última etapa gravou avanço sem próxima tela — o roteiro chegou ao fim. */
+export function scriptLogReachedEnd(log: CallScriptLogEntry[]): boolean {
+  if (!log.length) return false;
+  const last = log[log.length - 1]!;
+  if (last.action === "restart") return false;
+  return Object.prototype.hasOwnProperty.call(last, "next_step_id") && !last.next_step_id;
+}
+
 export function contactLayerFromScriptLog(log: CallScriptLogEntry[]): "decisor" | "outra" | "ninguem" | null {
   for (let i = log.length - 1; i >= 0; i--) {
     const e = log[i]!;
