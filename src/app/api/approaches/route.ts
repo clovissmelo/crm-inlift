@@ -22,7 +22,7 @@ import { syncClientPhonesFromContacts } from "@/lib/call-strategy/client-phones"
 import { exitProspeccaoCommercial } from "@/lib/call-strategy/queue-eval";
 import { setContactAsPrimaryPhone } from "@/lib/contacts";
 import { isOutdatedPhoneSlug } from "@/lib/attendance/outdated-phone";
-import { markDialedPhoneOutdated } from "@/lib/attendance/ensure-outdated-phone";
+import { ensureOutdatedPhoneSchema, markDialedPhoneOutdated } from "@/lib/attendance/ensure-outdated-phone";
 import { evaluateProspeccaoQueueAfterAttempt } from "@/lib/call-strategy/queue-eval";
 
 export async function POST(request: Request) {
@@ -68,6 +68,18 @@ export async function POST(request: Request) {
     { id: data.result_type_id }
   );
   if (!resultType) return Response.json({ error: "Resultado inválido" }, { status: 400 });
+
+  if (isOutdatedPhoneSlug(resultType.slug) || resultType.slug === "descartar_registro") {
+    if (isOutdatedPhoneSlug(resultType.slug)) {
+      await ensureOutdatedPhoneSchema().catch(() => undefined);
+    }
+    if (!data.contact_outcome_type_id) {
+      const nenhum = await get<{ id: number }>(
+        "SELECT id FROM contact_outcome_types WHERE slug = 'nenhum_contato' AND status = 'active' LIMIT 1"
+      );
+      if (nenhum) data.contact_outcome_type_id = nenhum.id;
+    }
+  }
 
   let technicalTypeId: number | null = null;
   if (data.api4com_call_row_id) {

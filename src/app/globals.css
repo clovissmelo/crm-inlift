@@ -1834,9 +1834,14 @@ table.data-table td.prospeccao-col-phone-count__value {
   border-color: #fff;
 }
 
-.api4com-telephony-topbar-btn--dialer:hover {
+.api4com-telephony-topbar-btn--dialer:hover:not(:disabled) {
   background: #f4f4f5;
   color: #111;
+}
+
+.api4com-telephony-topbar-btn--dialer:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .api4com-telephony-topbar-strike {

@@ -482,7 +482,7 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
                 0,
                 EXTRACT(EPOCH FROM (@now::timestamptz - started_at::timestamptz))::int
               )
-              ELSE NULL
+              ELSE 0
             END
           ),
           result_pending = CASE WHEN @resultPending THEN true ELSE result_pending END,

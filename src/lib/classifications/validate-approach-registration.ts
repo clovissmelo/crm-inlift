@@ -41,30 +41,35 @@ export async function validateThreeLayerApproach(input: ApproachRegistrationInpu
     if (t?.answered) answeredAt = new Date().toISOString();
   }
 
+  const commercial = await get<{ id: number; status: string; layer: string; slug: string }>(
+    "SELECT id, status, layer, slug FROM approach_result_types WHERE id = @id",
+    { id: input.result_type_id }
+  );
+  if (!commercial || commercial.status !== "active" || commercial.layer !== "commercial") {
+    return "Resultado comercial inválido.";
+  }
+
+  const skipCallContact =
+    commercial.slug === "telefone_desatualizado" || commercial.slug === "descartar_registro";
   let needsContact = requiresContactSelection(technicalSlug);
   if (!technicalSlug && answeredAt) needsContact = true;
 
-  if (needsContact && !input.contact_outcome_type_id) {
+  if (!skipCallContact && needsContact && !input.contact_outcome_type_id) {
     return "Informe o contato realizado (com quem houve conversa).";
   }
 
-  if (!needsContact && !input.contact_outcome_type_id) {
+  if (!skipCallContact && !needsContact && !input.contact_outcome_type_id) {
     return "Informe o contato realizado.";
   }
 
   const contactType = input.contact_outcome_type_id
     ? await getContactOutcomeTypeById(input.contact_outcome_type_id)
     : null;
-  if (!contactType || contactType.status !== "active") {
+  if (!skipCallContact && (!contactType || contactType.status !== "active")) {
     return "Tipo de contato realizado inválido.";
   }
-
-  const commercial = await get<{ id: number; status: string; layer: string }>(
-    "SELECT id, status, layer FROM approach_result_types WHERE id = @id",
-    { id: input.result_type_id }
-  );
-  if (!commercial || commercial.status !== "active" || commercial.layer !== "commercial") {
-    return "Resultado comercial inválido.";
+  if (skipCallContact && input.contact_outcome_type_id && (!contactType || contactType.status !== "active")) {
+    return "Tipo de contato realizado inválido.";
   }
 
   if (technicalTypeId != null) {
@@ -72,15 +77,15 @@ export async function validateThreeLayerApproach(input: ApproachRegistrationInpu
     if (!allowed) {
       return "Este resultado comercial não está associado ao resultado da ligação desta chamada.";
     }
-  } else {
+  } else if (input.contact_outcome_type_id) {
     const { isCommercialCompatible } = await import("@/lib/classifications/contact-commercial");
-    const compatible = await isCommercialCompatible(input.contact_outcome_type_id!, input.result_type_id);
+    const compatible = await isCommercialCompatible(input.contact_outcome_type_id, input.result_type_id);
     if (!compatible) {
       return "Este resultado comercial não é compatível com o contato realizado selecionado.";
     }
   }
 
-  if (contactType.requires_conversation) {
+  if (contactType?.requires_conversation) {
     const hasPerson =
       Boolean(input.contacted_person_name?.trim()) ||
       Boolean(input.linked_contact_id);

@@ -16,8 +16,8 @@ import {
   type TechnicalResultTypeRow
 } from "@/lib/classifications/technical-result-match";
 import { callTelephonyResultLabel } from "@/lib/api4com/call-registration";
-import { DISCARD_REGISTRATION_SLUG } from "@/lib/attendance/discard-registration";
-import { OUTDATED_PHONE_SLUG } from "@/lib/attendance/outdated-phone";
+import { DISCARD_REGISTRATION_SLUG, isDiscardRegistrationSlug } from "@/lib/attendance/discard-registration";
+import { OUTDATED_PHONE_SLUG, isOutdatedPhoneSlug } from "@/lib/attendance/outdated-phone";
 import type { ContactLayerChoice } from "@/lib/attendance/call-contact-layer";
 import { resolveContactLayerOptions } from "@/lib/attendance/call-contact-layer";
 
@@ -167,6 +167,8 @@ export function CallThreeLayerRegistrationFields({
     });
 
   const selectedCommercial = commercialTypes.find((c) => String(c.id) === commercialId);
+  const skipCallContact =
+    isOutdatedPhoneSlug(selectedCommercial?.slug) || isDiscardRegistrationSlug(selectedCommercial?.slug);
   const nenhumType = contactTypes.find((c) => c.slug === "nenhum_contato");
   const layerOptions = resolveContactLayerOptions({
     callAnswered,
@@ -241,7 +243,7 @@ export function CallThreeLayerRegistrationFields({
         ) : null}
       </div>
 
-      {commercialId && showContactPicker ? (
+      {commercialId && showContactPicker && !skipCallContact ? (
         <>
           {layerOptions.includes("ninguem") ? (
             <CallContactLayerField
@@ -271,7 +273,7 @@ export function CallThreeLayerRegistrationFields({
         </>
       ) : null}
 
-      {commercialId && !showContactPicker && !registeringNewContact ? (
+      {commercialId && !showContactPicker && !registeringNewContact && !skipCallContact ? (
         <CallContactLayerField
           options={layerOptions}
           value={contactLayerChoice}
@@ -290,7 +292,7 @@ export function CallThreeLayerRegistrationFields({
         />
       ) : null}
 
-      {registeringNewContact ? (
+      {registeringNewContact && !skipCallContact ? (
         <>
           <button
             type="button"
@@ -373,7 +375,7 @@ export function CallThreeLayerRegistrationFields({
         </>
       ) : null}
 
-      {showPersonFields ? (
+      {showPersonFields && !skipCallContact ? (
         <div className={invalidFields?.personName ? "field field--invalid" : "field"}>
           {personFieldsCompact && contactedPersonName.trim() ? (
             <div className="call-reg-person-summary">

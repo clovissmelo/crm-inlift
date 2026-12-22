@@ -1,4 +1,4 @@
-import { resolveTechnicalResultForCall } from "@/lib/classifications/technical-result";
+import { listActiveTechnicalResultTypes, resolveTechnicalResultForCall } from "@/lib/classifications/technical-result";
 import { get, nowIso, run } from "@/lib/db";
 
 type CallSignals = {
@@ -47,12 +47,18 @@ export async function persistCallTechnicalResult(callId: number) {
 
   const answeredAt = zeroDuration ? null : row.answered_at;
 
-  const matched = await resolveTechnicalResultForCall({
+  const resolved = await resolveTechnicalResultForCall({
     hangup_cause_code: row.hangup_cause_code,
     hangup_cause_label: row.hangup_cause_label,
     duration_seconds: row.duration_seconds,
     answered_at: answeredAt
   });
+  // Ligação encerrada sem atendimento e sem causa da operadora: registra como falha, não fica “aguardando telefonia”.
+  const matched =
+    resolved ??
+    (row.ended_at && !answeredAt
+      ? ((await listActiveTechnicalResultTypes()).find((t) => t.slug === "call_failed") ?? null)
+      : null);
 
   const now = nowIso();
   await run(

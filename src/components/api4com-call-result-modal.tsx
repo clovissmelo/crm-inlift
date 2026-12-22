@@ -23,10 +23,7 @@ import {
   resolveAllowedCommercialIds,
   resolveEffectiveBdrRules
 } from "@/lib/attendance/bdr-registration";
-import {
-  DISCARD_REGISTRATION_ALERT,
-  isDiscardRegistrationSlug
-} from "@/lib/attendance/discard-registration";
+import { isDiscardRegistrationSlug } from "@/lib/attendance/discard-registration";
 import { isOutdatedPhoneSlug } from "@/lib/attendance/outdated-phone";
 import type { TechnicalResultTypeRow } from "@/lib/classifications/technical-result-match";
 import {
@@ -1247,11 +1244,12 @@ export function Api4comCallResultForm({
       err.commercial = true;
       mark("Selecione o resultado comercial.");
     }
-    if (!contactLayerChoice || !contactOutcomeId) {
+    const skipCallContact = isOutdatedPhoneSlug(selectedResult?.slug);
+    if (!skipCallContact && (!contactLayerChoice || !contactOutcomeId)) {
       err.contact = true;
       mark("Selecione o contato na ligação.");
     }
-    if (contactLayerRequiresPersonName(contactLayerChoice) && !contactedPersonName.trim()) {
+    if (!skipCallContact && contactLayerRequiresPersonName(contactLayerChoice) && !contactedPersonName.trim()) {
       err.personName = true;
       mark("Informe o nome para o histórico.");
     }
@@ -1351,7 +1349,13 @@ export function Api4comCallResultForm({
     } else {
       setFieldErrors({});
     }
-    if (!call || !call.client_id || !resultTypeId || !contactOutcomeId) return;
+    const skipCallContact = isOutdatedPhoneSlug(
+      resultTypes.find((r) => String(r.id) === resultTypeId)?.slug
+    );
+    const nenhumContatoId = contactTypes.find((c) => c.slug === "nenhum_contato")?.id;
+    const resolvedContactOutcomeId =
+      contactOutcomeId || (skipCallContact && nenhumContatoId ? String(nenhumContatoId) : "");
+    if (!call || !call.client_id || !resultTypeId || !resolvedContactOutcomeId) return;
 
     setLoading(true);
     setError(null);
@@ -1361,7 +1365,7 @@ export function Api4comCallResultForm({
 
     if (isSimulation && registrationStatus === "final") {
       const commercialRow = resultTypes.find((r) => String(r.id) === resultTypeId);
-      const contactRow = contactTypes.find((c) => String(c.id) === contactOutcomeId);
+      const contactRow = contactTypes.find((c) => String(c.id) === resolvedContactOutcomeId);
       const effectiveNextType =
         isMeetingScheduledResult || nextType === "schedule_meeting"
           ? ("schedule_meeting" as const)
@@ -1446,12 +1450,14 @@ export function Api4comCallResultForm({
       };
     }
 
-    let approachContactId =
-      selectedRegisteredContactId && selectedRegisteredContactId > 0
+    let approachContactId = skipCallContact
+      ? call.contact_id
+      : selectedRegisteredContactId && selectedRegisteredContactId > 0
         ? selectedRegisteredContactId
         : call.contact_id;
 
     if (
+      !skipCallContact &&
       registrationStatus === "final" &&
       contactLayerChoice &&
       contactLayerChoice !== "ninguem" &&
@@ -1495,7 +1501,7 @@ export function Api4comCallResultForm({
         channel: "call",
         occurred_at: call.ended_at ?? call.started_at,
         result_type_id: Number(resultTypeId),
-        contact_outcome_type_id: Number(contactOutcomeId),
+        contact_outcome_type_id: Number(resolvedContactOutcomeId),
         api4com_call_row_id: call.id,
         contacted_person_name: contactedPersonName.trim() || null,
         contacted_person_job_title: contactedPersonJobTitle.trim() || null,
@@ -1752,6 +1758,11 @@ export function Api4comCallResultForm({
                 <strong>Chamou e não atendeu.</strong> O CRM registra a tentativa sem contato —{" "}
                 <strong>sem</strong> complemento comercial manual.
               </>
+            ) : (technicalSlug ?? call?.technical_slug) === "call_failed" ? (
+              <>
+                A operadora encerrou a ligação <strong>sem atendimento</strong>. Finalize para registrar a tentativa e seguir
+                para a próxima ligação. O CRM grava sem contato — <strong>sem</strong> complemento comercial.
+              </>
             ) : (
               <>
                 A ligação foi feita, mas <strong>não houve atendimento</strong>. Confira o status e finalize o atendimento. O
@@ -1985,8 +1996,6 @@ export function Api4comCallResultForm({
             onCommercialChange={(id) => {
               const row = resultTypes.find((r) => String(r.id) === id);
               if (row && isDiscardRegistrationSlug(row.slug)) {
-                const confirmed = window.confirm(DISCARD_REGISTRATION_ALERT);
-                if (!confirmed) return;
                 void discardRegistration(row.id);
                 return;
               }

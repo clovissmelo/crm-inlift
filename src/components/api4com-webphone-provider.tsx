@@ -547,10 +547,15 @@ export function Api4comWebphoneProvider({
   }, []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
   const openDialer = useCallback(() => {
+    if (status !== "registered") return;
     setPanelOpen(false);
     setDialerOpen(true);
-  }, []);
+  }, [status]);
   const closeDialer = useCallback(() => setDialerOpen(false), []);
+
+  useEffect(() => {
+    if (status !== "registered") setDialerOpen(false);
+  }, [status]);
 
   useEffect(() => {
     if (status !== "registered") return;
@@ -568,12 +573,18 @@ export function Api4comWebphoneProvider({
     sipWasActiveRef.current = false;
     let cancelled = false;
     void (async () => {
+      let callId: number | null = null;
       for (let attempt = 0; attempt < 8 && !cancelled; attempt += 1) {
         try {
           const res = await fetch("/api/api4com/calls/active");
-          if (!res.ok || cancelled) return;
+          if (cancelled) return;
+          if (!res.ok) {
+            await new Promise((resolve) => window.setTimeout(resolve, attempt === 0 ? 200 : 400));
+            continue;
+          }
           const data = (await res.json()) as { items?: Array<{ id: number }> };
-          const callId = data.items?.[0]?.id;
+          const activeId = data.items?.[0]?.id ?? null;
+          if (activeId) callId = activeId;
           if (!callId) {
             emitCrmCallEnded({});
             return;
@@ -591,7 +602,15 @@ export function Api4comWebphoneProvider({
         }
         await new Promise((resolve) => window.setTimeout(resolve, attempt === 0 ? 200 : 400));
       }
-      emitCrmCallEnded({});
+      // Operadora derrubou a perna e a sincronização não confirmou o fim: encerra no CRM para o registro seguir.
+      if (!cancelled && callId) {
+        try {
+          await fetch(`/api/api4com/calls/${callId}/hangup`, { method: "POST" });
+        } catch {
+          /* o finalizar tenta encerrar de novo */
+        }
+      }
+      if (!cancelled) emitCrmCallEnded({ callRecordId: callId });
     })();
     return () => {
       cancelled = true;

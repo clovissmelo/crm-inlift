@@ -63,8 +63,9 @@ export function Api4comTelephonyTopbarControl() {
         type="button"
         className="api4com-telephony-topbar-btn api4com-telephony-topbar-btn--dialer"
         onClick={() => wp.openDialer()}
-        aria-label="Abrir discador manual"
-        title="Discador manual"
+        disabled={!online}
+        aria-label={online ? "Abrir discador manual" : "Discador manual disponível após conectar o ramal"}
+        title={online ? "Discador manual" : "Conecte o ramal para usar o discador manual"}
       >
         <Grid3x3 size={18} aria-hidden />
       </button>

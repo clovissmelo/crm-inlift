@@ -1,4 +1,4 @@
-import { getCallById } from "@/lib/api4com/calls";
+import { getCallById, hangUpCallForUser } from "@/lib/api4com/calls";
 import { callRequiresComplementRegistration } from "@/lib/api4com/call-registration";
 import { persistCallTechnicalResult } from "@/lib/api4com/persist-technical-result";
 import { tryServerAutoRegisterNoContact } from "@/lib/attendance/auto-register-no-contact";
@@ -8,8 +8,37 @@ export async function autoSettleApi4comCall(callId: number, userId: number): Pro
   registered: boolean;
   requires_complement: boolean;
 }> {
-  const row = await getCallById(callId);
+  let row = await getCallById(callId);
   if (!row || row.user_id !== userId) throw new Error("Chamada não encontrada");
+
+  // Falha da operadora pode derrubar o SIP sem webhook e sem desligar no CRM.
+  // O complemento só abre depois que a ligação terminou na tela: encerra o registro para poder gravar a tentativa.
+  if (!row.ended_at) {
+    await hangUpCallForUser(callId, userId);
+    row = (await getCallById(callId)) ?? row;
+  }
+  if (!row.ended_at) {
+    const now = nowIso();
+    await run(
+      `
+        UPDATE api4com_calls SET
+          status = 'completed',
+          ended_at = @now,
+          duration_seconds = COALESCE(duration_seconds, 0),
+          hangup_cause_label = COALESCE(hangup_cause_label, @msg),
+          result_pending = true,
+          updated_at = @now
+        WHERE id = @id AND user_id = @userId AND ended_at IS NULL
+      `,
+      {
+        id: callId,
+        userId,
+        now,
+        msg: "Falha na ligação — a operadora encerrou sem confirmar o atendimento."
+      }
+    );
+    row = (await getCallById(callId)) ?? row;
+  }
 
   await persistCallTechnicalResult(callId);
 
