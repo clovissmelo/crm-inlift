@@ -1,3 +1,4 @@
+import { normalizeCallScriptLog } from "@/lib/call-script-log";
 import { resolveTechnicalResultForCall } from "@/lib/classifications/technical-result";
 import { get, nowIso, run } from "@/lib/db";
 
@@ -7,14 +8,17 @@ type CallSignals = {
   hangup_cause_label: string | null;
   duration_seconds: number | null;
   answered_at: string | null;
+  started_at: string | null;
   approach_id: number | null;
+  script_flow_log: unknown;
 };
 
 /** Persiste resultado técnico normalizado + códigos originais do provedor. Não altera classificação BDR. */
 export async function persistCallTechnicalResult(callId: number) {
   const row = await get<CallSignals & { metadata_json: string | null }>(
     `
-      SELECT id, hangup_cause_code, hangup_cause_label, duration_seconds, answered_at, approach_id, metadata_json
+      SELECT id, hangup_cause_code, hangup_cause_label, duration_seconds, answered_at, started_at,
+        approach_id, metadata_json, script_flow_log
       FROM api4com_calls WHERE id = @id
     `,
     { id: callId }
@@ -29,11 +33,29 @@ export async function persistCallTechnicalResult(callId: number) {
     isWarmScreen = false;
   }
 
+  const hadScript = normalizeCallScriptLog(row.script_flow_log).length > 0;
+  const repairedNow = nowIso();
+  if (hadScript && !row.answered_at) {
+    await run(
+      `
+        UPDATE api4com_calls SET
+          answered_at = COALESCE(answered_at, started_at, @now),
+          updated_at = @now
+        WHERE id = @id AND answered_at IS NULL
+      `,
+      { id: callId, now: repairedNow }
+    );
+  }
+
+  const answeredAt =
+    row.answered_at ||
+    (hadScript ? row.started_at || repairedNow : null);
+
   const matched = await resolveTechnicalResultForCall({
     hangup_cause_code: row.hangup_cause_code,
     hangup_cause_label: row.hangup_cause_label,
     duration_seconds: row.duration_seconds,
-    answered_at: row.answered_at
+    answered_at: answeredAt
   });
 
   const now = nowIso();
@@ -60,7 +82,12 @@ export async function persistCallTechnicalResult(callId: number) {
     await run(
       `
         UPDATE approaches SET technical_result_name_snapshot = @name
-        WHERE id = @approachId AND (technical_result_name_snapshot IS NULL OR technical_result_name_snapshot = '')
+        WHERE id = @approachId
+          AND (
+            technical_result_name_snapshot IS NULL
+            OR technical_result_name_snapshot = ''
+            OR technical_result_name_snapshot IN ('Falha na ligação', 'Falha técnica', 'call_failed')
+          )
       `,
       { approachId: row.approach_id, name: matched.display_name }
     );

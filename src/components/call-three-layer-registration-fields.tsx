@@ -41,13 +41,16 @@ export function resolveCallTechnicalSlug(
     answered_at?: string | null;
   }
 ): string | null {
-  if (input.technical_slug) return input.technical_slug;
   const matched = matchTechnicalResultFromCatalog(technicalTypes, {
     hangup_cause_code: input.hangup_cause_code ?? null,
     hangup_cause_label: input.hangup_cause_label ?? null,
     duration_seconds: input.duration_seconds ?? null,
     answered_at: input.answered_at ?? null
   });
+  if (input.technical_slug === "call_failed" && matched?.slug && matched.slug !== "call_failed") {
+    return matched.slug;
+  }
+  if (input.technical_slug) return input.technical_slug;
   return matched?.slug ?? null;
 }
 

@@ -405,7 +405,6 @@ export async function getCallById(id: number) {
 export async function hangUpCallForUser(callId: number, userId: number): Promise<void> {
   const row = await getCallDetailForUser(callId, userId);
   if (!row) throw new Error("Chamada não encontrada.");
-  if (row.ended_at) return;
 
   let meta: Record<string, unknown> = {};
   try {
@@ -417,7 +416,7 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
   const dialUserId = Number(dialRaw);
   const tokenUserId = Number.isFinite(dialUserId) ? dialUserId : row.user_id;
 
-  if (row.api4com_call_id) {
+  if (!row.ended_at && row.api4com_call_id) {
     const token = await resolveApi4comApiTokenForUser(tokenUserId);
     if (token) {
       try {
@@ -429,15 +428,14 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
   }
 
   // Preferir o mesmo caminho do webhook (completed + result_pending) para o complemento abrir na hora.
-  try {
-    const reconciled = await reconcileApi4comCallFromProvider(callId, userId, { force: true });
-    if (reconciled) return;
-  } catch {
-    /* fallback local abaixo */
+  let reconciled = false;
+  if (!row.ended_at) {
+    try {
+      reconciled = await reconcileApi4comCallFromProvider(callId, userId, { force: true });
+    } catch {
+      reconciled = false;
+    }
   }
-
-  const fresh = await getCallById(callId);
-  if (fresh?.ended_at) return;
 
   const isWarmScreen = await callIsWarmScreenCall(callId, row.metadata_json);
   const now = nowIso();
@@ -447,43 +445,61 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
     await clearPendingOnSiblingCalls(callId);
   }
 
-  // Se estava em curso ou já tinha roteiro, garante answered_at para o complemento não sumir.
+  // Se estava em curso ou já tinha roteiro, garante answered_at (mesmo após webhook/reconcile).
   const hadScript = normalizeCallScriptLog(row.script_flow_log).length > 0;
-  const forceAnswered = row.status === "in_progress" || hadScript || Boolean(row.answered_at);
+  const forceAnswered =
+    row.status === "in_progress" || hadScript || Boolean(row.answered_at);
 
-  await run(
-    `
-      UPDATE api4com_calls SET
-        status = 'completed',
-        ended_at = COALESCE(ended_at, @now),
-        answered_at = CASE
-          WHEN @forceAnswered THEN COALESCE(answered_at, started_at, @now)
-          ELSE answered_at
-        END,
-        duration_seconds = COALESCE(
-          duration_seconds,
-          CASE
-            WHEN started_at IS NOT NULL THEN GREATEST(
-              0,
-              EXTRACT(EPOCH FROM (@now::timestamptz - started_at::timestamptz))::int
-            )
-            ELSE NULL
-          END
-        ),
-        result_pending = CASE WHEN @resultPending THEN true ELSE result_pending END,
-        hangup_cause_label = COALESCE(hangup_cause_label, @msg),
-        updated_at = @now
-      WHERE id = @id AND user_id = @userId AND ended_at IS NULL
-    `,
-    {
-      id: callId,
-      userId,
-      now,
-      resultPending,
-      forceAnswered,
-      msg: "Encerrada pelo usuário no discador."
-    }
-  );
+  if (!row.ended_at && !reconciled) {
+    await run(
+      `
+        UPDATE api4com_calls SET
+          status = 'completed',
+          ended_at = COALESCE(ended_at, @now),
+          answered_at = CASE
+            WHEN @forceAnswered THEN COALESCE(answered_at, started_at, @now)
+            ELSE answered_at
+          END,
+          duration_seconds = COALESCE(
+            duration_seconds,
+            CASE
+              WHEN started_at IS NOT NULL THEN GREATEST(
+                0,
+                EXTRACT(EPOCH FROM (@now::timestamptz - started_at::timestamptz))::int
+              )
+              ELSE NULL
+            END
+          ),
+          result_pending = CASE WHEN @resultPending THEN true ELSE result_pending END,
+          hangup_cause_label = COALESCE(hangup_cause_label, @msg),
+          updated_at = @now
+        WHERE id = @id AND user_id = @userId AND ended_at IS NULL
+      `,
+      {
+        id: callId,
+        userId,
+        now,
+        resultPending,
+        forceAnswered,
+        msg: "Encerrada pelo usuário no discador."
+      }
+    );
+  } else if (forceAnswered || resultPending) {
+    await run(
+      `
+        UPDATE api4com_calls SET
+          status = CASE WHEN status IN ('failed', 'canceled', 'cancelled') THEN 'completed' ELSE status END,
+          answered_at = CASE
+            WHEN @forceAnswered THEN COALESCE(answered_at, started_at, @now)
+            ELSE answered_at
+          END,
+          result_pending = CASE WHEN @resultPending THEN true ELSE result_pending END,
+          updated_at = @now
+        WHERE id = @id AND user_id = @userId AND approach_id IS NULL
+      `,
+      { id: callId, userId, now, forceAnswered, resultPending }
+    );
+  }
 
   const { persistCallTechnicalResult } = await import("@/lib/api4com/persist-technical-result");
   await persistCallTechnicalResult(callId);

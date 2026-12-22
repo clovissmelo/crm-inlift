@@ -38,6 +38,29 @@ async function openOpportunityEngagementByProduct(clientId: number): Promise<Map
   return new Map(rows.map((r) => [r.product_id, r.engagement_status]));
 }
 
+function friendlyTechnicalName(call: {
+  technical_name: string | null;
+  hangup_cause_code: string | null;
+  hangup_cause_label: string | null;
+  technical_provider_label: string | null;
+  answered_at: string | null;
+  script_flow_log: unknown;
+}): string | null {
+  const name = call.technical_name?.trim() || null;
+  if (!name) return null;
+  const mislabeled = /falha na liga/i.test(name) || /falha t[eé]cnica/i.test(name) || name === "call_failed";
+  if (!mislabeled) return name;
+  const hay = `${call.hangup_cause_label ?? ""} ${call.technical_provider_label ?? ""} ${call.hangup_cause_code ?? ""}`.toUpperCase();
+  const normalHangup =
+    /NORMAL_CLEARING|NORMAL_UNSPECIFIED|ORIGINATOR_CANCEL|LOSE_RACE|CALL_REJECTED|REQUEST_TERMINATED|ENCERRADA PELO/.test(
+      hay
+    ) || ["16", "21", "487"].includes(String(call.hangup_cause_code ?? "").trim());
+  if (!normalHangup) return name;
+  const answered =
+    Boolean(call.answered_at?.trim()) || normalizeCallScriptLog(call.script_flow_log).length > 0;
+  return answered ? "Atendeu" : "Não atendeu";
+}
+
 function filterTimelineByOpportunityScope(
   items: TimelineItem[],
   engagementByProduct: Map<number, string>,
@@ -68,9 +91,11 @@ export async function getClientTimeline(
     started_at: string | null;
     duration_seconds: number | null;
     phone_dialed: string;
+    hangup_cause_code: string | null;
     hangup_cause_label: string | null;
     technical_provider_code: string | null;
     technical_provider_label: string | null;
+    answered_at: string | null;
     user_name: string | null;
     approach_id: number | null;
     result_name: string | null;
@@ -87,8 +112,8 @@ export async function getClientTimeline(
     product_id: number | null;
   }>(
     `
-      SELECT c.id, c.status, c.created_at, c.ended_at, c.started_at, c.duration_seconds, c.phone_dialed,
-        c.hangup_cause_label, c.technical_provider_code, c.technical_provider_label, c.error_message,
+      SELECT c.id, c.status, c.created_at, c.ended_at, c.started_at, c.answered_at, c.duration_seconds, c.phone_dialed,
+        c.hangup_cause_code, c.hangup_cause_label, c.technical_provider_code, c.technical_provider_label, c.error_message,
         c.script_flow_log,
         u.name AS user_name, c.approach_id,
         c.product_id,
@@ -117,10 +142,11 @@ export async function getClientTimeline(
 
   for (const call of apiCalls) {
     const when = call.ended_at ?? call.started_at ?? call.created_at;
+    const technicalName = friendlyTechnicalName(call);
     const techParts = [
       call.phone_dialed,
       call.duration_seconds != null ? `${call.duration_seconds}s` : null,
-      call.technical_name ? `Técnico: ${call.technical_name}` : null,
+      technicalName ? `Técnico: ${technicalName}` : null,
       call.technical_provider_label
         ? `Provedor: ${call.technical_provider_label}${call.technical_provider_code ? ` (${call.technical_provider_code})` : ""}`
         : call.hangup_cause_label

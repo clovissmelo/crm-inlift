@@ -47,6 +47,26 @@ export function matchTechnicalResultFromCatalog(
     if (answeredType) return answeredType;
   }
 
+  // Hangup normal / cancelamento do originador ≠ falha técnica (antes das rules do catálogo).
+  const normalClear =
+    includesAny(text, [
+      "NORMAL_CLEARING",
+      "NORMAL_UNSPECIFIED",
+      "ORIGINATOR_CANCEL",
+      "LOSE_RACE",
+      "CALL_REJECTED",
+      "REQUEST_TERMINATED",
+      "ENCERRADA_PELO_USUARIO",
+      "ENCERRADA_PELO_USUÁRIO"
+    ]) ||
+    code === "16" ||
+    code === "487" ||
+    code === "21";
+
+  if (!answered && normalClear) {
+    return types.find((t) => t.slug === "no_answer") ?? types.find((t) => t.slug === "call_failed") ?? null;
+  }
+
   for (const row of types) {
     if (row.slug === "answered") continue;
     const rules = Array.isArray(row.provider_rules) ? (row.provider_rules as ProviderRule[]) : [];
