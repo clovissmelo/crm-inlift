@@ -4,7 +4,13 @@ import { ensureClientProductProspeccao, listActiveProductIdsInQueue } from "@/li
 
 async function phonesExhaustedForClient(clientId: number): Promise<boolean> {
   const phones = await listClientPhonesWithState(clientId);
-  if (phones.length === 0) return false;
+  if (phones.length === 0) {
+    const anyPhone = await get<{ n: number }>(
+      "SELECT COUNT(*)::int AS n FROM client_phones WHERE client_id = @clientId",
+      { clientId }
+    );
+    return (anyPhone?.n ?? 0) > 0;
+  }
   return phones.every((p) => p.status === "exhausted");
 }
 

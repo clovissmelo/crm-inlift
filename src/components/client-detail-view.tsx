@@ -48,6 +48,8 @@ export type ClientContact = {
   is_primary_phone?: boolean;
   origin?: string | null;
   profile_tags?: string[];
+  phone_outdated?: boolean;
+  whatsapp_outdated?: boolean;
 };
 
 function sortContactsForDisplay(list: ClientContact[]) {
@@ -63,7 +65,7 @@ function pickPrimaryContact(list: ClientContact[]) {
   const sorted = sortContactsForDisplay(list);
   return (
     sorted.find((c) => c.is_primary_phone) ??
-    sorted.find((c) => c.phone?.trim() || c.whatsapp?.trim()) ??
+    sorted.find((c) => (c.phone?.trim() && !c.phone_outdated) || (c.whatsapp?.trim() && !c.whatsapp_outdated)) ??
     sorted[0]
   );
 }
@@ -252,21 +254,36 @@ export function ClientDetailView({
 
   const clientDisplayName = initialClient.trade_name || initialClient.legal_name || "Cliente";
   const primaryContact = pickPrimaryContact(contacts);
-  const primaryPhone = primaryContact?.phone ?? contacts.map((c) => c.phone).find(Boolean) ?? null;
+  const primaryPhone =
+    (primaryContact?.phone && !primaryContact.phone_outdated ? primaryContact.phone : null) ??
+    contacts.map((c) => (c.phone?.trim() && !c.phone_outdated ? c.phone : null)).find(Boolean) ??
+    null;
   const sortedContacts = sortContactsForDisplay(contacts);
   const contactDialOptions = sortedContacts.flatMap((c) => {
     const opts: ContactDialOption[] = [];
-    if (c.phone?.trim()) {
+    if (c.phone?.trim() && !c.phone_outdated) {
       opts.push({ contactId: c.id, contactName: c.name, phone: c.phone, label: "Telefone" });
     }
-    if (c.whatsapp?.trim() && c.whatsapp !== c.phone) {
+    if (c.whatsapp?.trim() && c.whatsapp !== c.phone && !c.whatsapp_outdated) {
       opts.push({ contactId: c.id, contactName: c.name, phone: c.whatsapp, label: "Telefone adicional" });
     }
     return opts;
   });
   const primaryWhatsapp =
-    (primaryContact?.whatsapp || primaryContact?.phone) ??
-    contacts.map((c) => c.whatsapp || c.phone).find(Boolean) ??
+    (primaryContact?.whatsapp && !primaryContact.whatsapp_outdated
+      ? primaryContact.whatsapp
+      : primaryContact?.phone && !primaryContact.phone_outdated
+        ? primaryContact.phone
+        : null) ??
+    contacts
+      .map((c) =>
+        c.whatsapp?.trim() && !c.whatsapp_outdated
+          ? c.whatsapp
+          : c.phone?.trim() && !c.phone_outdated
+            ? c.phone
+            : null
+      )
+      .find(Boolean) ??
     null;
   const primaryEmail = primaryContact?.email ?? contacts.map((c) => c.email).find(Boolean) ?? null;
 
@@ -405,7 +422,19 @@ export function ClientDetailView({
       setError("Erro ao salvar contato.");
       return false;
     }
-    setContacts((list) => list.map((c) => (c.id === contact.id ? contact : c)));
+    const previous = contacts.find((c) => c.id === contact.id);
+    const phoneChanged =
+      (previous?.phone ?? "").replace(/\D/g, "") !== (contact.phone ?? "").replace(/\D/g, "");
+    const whatsappChanged =
+      (previous?.whatsapp ?? "").replace(/\D/g, "") !== (contact.whatsapp ?? "").replace(/\D/g, "");
+    const saved: ClientContact = {
+      ...contact,
+      phone_outdated: phoneChanged ? false : Boolean(contact.phone_outdated ?? previous?.phone_outdated),
+      whatsapp_outdated: whatsappChanged
+        ? false
+        : Boolean(contact.whatsapp_outdated ?? previous?.whatsapp_outdated)
+    };
+    setContacts((list) => list.map((c) => (c.id === contact.id ? saved : c)));
     router.refresh();
     return true;
   }
@@ -1606,17 +1635,25 @@ function ContactReadOnly({
         </div>
         <div className="client-contact-readonly-meta">
           {hasText(contact.phone) ? (
-            <span>
-              <Phone size={14} aria-hidden /> {formatPhoneDisplay(contact.phone)}
+            <span className={contact.phone_outdated ? "client-contact-phone-outdated" : undefined}>
+              <Phone size={14} aria-hidden />{" "}
+              <span className={contact.phone_outdated ? "client-contact-phone-struck" : undefined}>
+                {formatPhoneDisplay(contact.phone)}
+              </span>
+              {contact.phone_outdated ? <span className="muted"> (desatualizado)</span> : null}
             </span>
           ) : null}
           {lastCall ? (
             <LastCallSummary attempt={lastCall} />
           ) : null}
           {hasText(contact.whatsapp) && contact.whatsapp !== contact.phone ? (
-            <span>
-              <Phone size={14} aria-hidden /> {formatPhoneDisplay(contact.whatsapp)}
+            <span className={contact.whatsapp_outdated ? "client-contact-phone-outdated" : undefined}>
+              <Phone size={14} aria-hidden />{" "}
+              <span className={contact.whatsapp_outdated ? "client-contact-phone-struck" : undefined}>
+                {formatPhoneDisplay(contact.whatsapp)}
+              </span>
               <span className="muted"> (telefone adicional)</span>
+              {contact.whatsapp_outdated ? <span className="muted"> (desatualizado)</span> : null}
             </span>
           ) : null}
           {hasText(contact.email) ? (
@@ -1667,7 +1704,9 @@ function ContactFormFields({
   includeSecondPhone,
   onIncludeSecondPhoneChange,
   onChange,
-  nameRequired
+  nameRequired,
+  phoneOutdated,
+  secondPhoneOutdated
 }: {
   name: string;
   job_title: string;
@@ -1680,6 +1719,8 @@ function ContactFormFields({
   onIncludeSecondPhoneChange: (open: boolean) => void;
   onChange: (patch: ContactFormPatch) => void;
   nameRequired?: boolean;
+  phoneOutdated?: boolean;
+  secondPhoneOutdated?: boolean;
 }) {
   return (
     <>
@@ -1706,8 +1747,15 @@ function ContactFormFields({
         />
       </div>
       <div className="field">
-        <label className="label">Telefone</label>
-        <input className="input" value={phone} onChange={(e) => onChange({ phone: e.target.value })} />
+        <label className="label">
+          Telefone
+          {phoneOutdated ? <span className="muted"> (desatualizado)</span> : null}
+        </label>
+        <input
+          className={phoneOutdated ? "input client-contact-phone-struck" : "input"}
+          value={phone}
+          onChange={(e) => onChange({ phone: e.target.value })}
+        />
       </div>
       <div className="field">
         <label className="label">E-mail</label>
@@ -1722,13 +1770,14 @@ function ContactFormFields({
           <div className="contact-second-phone-head">
             <label className="label" style={{ marginBottom: 0 }}>
               Telefone adicional
+              {secondPhoneOutdated ? <span className="muted"> (desatualizado)</span> : null}
             </label>
             <button type="button" className="btn contact-second-phone-remove" onClick={() => onIncludeSecondPhoneChange(false)}>
               Remover
             </button>
           </div>
           <input
-            className="input"
+            className={secondPhoneOutdated ? "input client-contact-phone-struck" : "input"}
             value={secondPhone}
             onChange={(e) => onChange({ whatsapp: e.target.value })}
             placeholder="Opcional"
@@ -1766,6 +1815,8 @@ function ContactEditor({
         name={contact.name}
         job_title={contact.job_title ?? ""}
         phone={contact.phone ?? ""}
+        phoneOutdated={Boolean(contact.phone_outdated)}
+        secondPhoneOutdated={Boolean(contact.whatsapp_outdated)}
         email={contact.email ?? ""}
         profileTagsText={profileTagsText}
         onProfileTagsTextChange={(text) => {
@@ -1778,7 +1829,18 @@ function ContactEditor({
           setIncludeSecondPhone(open);
           if (!open) onChange({ ...contact, whatsapp: "" });
         }}
-        onChange={(patch) => onChange({ ...contact, ...patch })}
+        onChange={(patch) => {
+          const next = { ...contact, ...patch };
+          if (patch.phone != null) {
+            const changed = (contact.phone ?? "").replace(/\D/g, "") !== patch.phone.replace(/\D/g, "");
+            if (changed) next.phone_outdated = false;
+          }
+          if (patch.whatsapp != null) {
+            const changed = (contact.whatsapp ?? "").replace(/\D/g, "") !== patch.whatsapp.replace(/\D/g, "");
+            if (changed) next.whatsapp_outdated = false;
+          }
+          onChange(next);
+        }}
       />
       <p className="muted" style={{ margin: "0.5rem 0 0", fontSize: "0.875rem" }}>
         Origem: {formatContactOrigin(contact.origin)}

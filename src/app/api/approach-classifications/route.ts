@@ -3,10 +3,19 @@ import { listActiveContactOutcomeTypes, listCompatibleCommercialIds } from "@/li
 import { listResultRegistrationAssociations } from "@/lib/classifications/result-associations";
 import { listActiveTechnicalResultTypes } from "@/lib/classifications/technical-result";
 import { all } from "@/lib/db";
+import { ensureDiscardRegistrationCatalog } from "@/lib/attendance/ensure-discard-registration";
+import { ensureOutdatedPhoneSchema } from "@/lib/attendance/ensure-outdated-phone";
 
 export async function GET() {
   const user = await requireApiUser();
   if (!user) return jsonUnauthorized();
+
+  await ensureDiscardRegistrationCatalog().catch(() => {
+    /* o complemento continua com os resultados já cadastrados */
+  });
+  await ensureOutdatedPhoneSchema().catch(() => {
+    /* o complemento continua com os resultados já cadastrados */
+  });
 
   const [technical, contact, commercialRows, associations] = await Promise.all([
     listActiveTechnicalResultTypes(),

@@ -25,6 +25,38 @@ export type TimelineItem = {
 
 export type OpportunityTimelineScope = "active" | "inactive" | "all";
 
+/** Ligação não atendida precisa entrar no histórico mesmo se o complemento ficou aberto. */
+async function registerPendingUnansweredCalls(clientId: number) {
+  const pending = await all<{ id: number; metadata_json: string | null }>(
+    `
+      SELECT id, metadata_json
+      FROM api4com_calls
+      WHERE client_id = @clientId
+        AND approach_id IS NULL
+        AND ended_at IS NOT NULL
+        AND ended_at >= @since
+      ORDER BY id DESC
+      LIMIT 20
+    `,
+    { clientId, since: new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString() }
+  );
+  if (pending.length === 0) return;
+
+  const { persistCallTechnicalResult } = await import("@/lib/api4com/persist-technical-result");
+  const { tryServerAutoRegisterNoContact } = await import("@/lib/attendance/auto-register-no-contact");
+  const { callIsWarmScreenCall } = await import("@/lib/warm-screen/call-marker");
+
+  for (const call of pending) {
+    try {
+      if (await callIsWarmScreenCall(call.id, call.metadata_json)) continue;
+      await persistCallTechnicalResult(call.id);
+      await tryServerAutoRegisterNoContact(call.id);
+    } catch {
+      /* o histórico continua mesmo se uma ligação pendente não puder ser registrada agora */
+    }
+  }
+}
+
 async function openOpportunityEngagementByProduct(clientId: number): Promise<Map<number, string>> {
   const rows = await all<{ product_id: number; engagement_status: string }>(
     `
@@ -56,8 +88,7 @@ function friendlyTechnicalName(call: {
       hay
     ) || ["16", "21", "487"].includes(String(call.hangup_cause_code ?? "").trim());
   if (!normalHangup) return name;
-  const answered =
-    Boolean(call.answered_at?.trim()) || normalizeCallScriptLog(call.script_flow_log).length > 0;
+  const answered = Boolean(call.answered_at?.trim());
   return answered ? "Atendeu" : "Não atendeu";
 }
 
@@ -80,6 +111,8 @@ export async function getClientTimeline(
   clientId: number,
   scope: OpportunityTimelineScope = "active"
 ): Promise<TimelineItem[]> {
+  await registerPendingUnansweredCalls(clientId);
+
   const engagementByProduct = await openOpportunityEngagementByProduct(clientId);
   const items: TimelineItem[] = [];
 
@@ -134,7 +167,6 @@ export async function getClientTimeline(
       LEFT JOIN call_technical_result_types tr ON tr.id = c.technical_result_type_id
       LEFT JOIN products p ON p.id = c.product_id
       WHERE c.client_id = @clientId
-        AND c.status IN ('initiating', 'ringing', 'in_progress', 'completed', 'failed')
       ORDER BY COALESCE(c.ended_at, c.started_at, c.created_at) DESC
     `,
     { clientId }

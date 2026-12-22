@@ -4,6 +4,7 @@ import { parseContactProfileTags } from "@/lib/script-flow-capture-contact-utils
 import { contactSchema } from "@/lib/validators";
 import { syncClientPhonesFromContacts } from "@/lib/call-strategy/client-phones";
 import { tryReenterProspeccaoAfterNewPhone } from "@/lib/call-strategy/queue-eval";
+import { clearOutdatedFlagsAfterPhoneEdit } from "@/lib/attendance/ensure-outdated-phone";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -18,8 +19,14 @@ export async function PATCH(request: Request, { params }: Params) {
   }
   const data = parsed.data;
   const contactId = Number(id);
-  const existing = await get<{ client_id: number; verification_status: string; profile_tags: unknown }>(
-    "SELECT client_id, verification_status, profile_tags FROM contacts WHERE id = @id",
+  const existing = await get<{
+    client_id: number;
+    verification_status: string;
+    profile_tags: unknown;
+    phone: string | null;
+    whatsapp: string | null;
+  }>(
+    "SELECT client_id, verification_status, profile_tags, phone, whatsapp FROM contacts WHERE id = @id",
     { id: contactId }
   );
   if (!existing) return Response.json({ error: "Não encontrado" }, { status: 404 });
@@ -74,6 +81,14 @@ export async function PATCH(request: Request, { params }: Params) {
     );
   }
 
+  await clearOutdatedFlagsAfterPhoneEdit({
+    contactId,
+    clientId: existing.client_id,
+    previousPhone: existing.phone,
+    previousWhatsapp: existing.whatsapp,
+    nextPhone: data.phone ?? null,
+    nextWhatsapp: data.whatsapp ?? null
+  });
   await syncClientPhonesFromContacts(existing.client_id);
   await tryReenterProspeccaoAfterNewPhone(existing.client_id);
   return Response.json({ ok: true });

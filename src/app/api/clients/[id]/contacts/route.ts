@@ -4,6 +4,7 @@ import { all, nowIso, run } from "@/lib/db";
 import { contactSchema } from "@/lib/validators";
 import { syncClientPhonesFromContacts } from "@/lib/call-strategy/client-phones";
 import { tryReenterProspeccaoAfterNewPhone } from "@/lib/call-strategy/queue-eval";
+import { ensureOutdatedPhoneSchema } from "@/lib/attendance/ensure-outdated-phone";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -11,6 +12,7 @@ export async function GET(_request: Request, { params }: Params) {
   const user = await requireApiUser();
   if (!user) return jsonUnauthorized();
   const { id } = await params;
+  await ensureOutdatedPhoneSchema().catch(() => undefined);
   const contacts = await all(
     "SELECT * FROM contacts WHERE client_id = @id ORDER BY is_primary_phone DESC, name",
     { id: Number(id) }

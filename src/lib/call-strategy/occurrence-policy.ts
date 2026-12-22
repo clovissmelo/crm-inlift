@@ -33,6 +33,7 @@ export async function resolveDialOccurrencePolicy(input: {
 }): Promise<DialOccurrencePolicy> {
   const settings = await getCallStrategySettings();
   const fallbackInterval = settings.min_interval_minutes;
+  const unansweredIntervalMinutes = Math.max(1, settings.round_interval_hours || 24) * 60;
 
   if (input.technicalSlug === "call_failed") {
     return {
@@ -120,7 +121,10 @@ export async function resolveDialOccurrencePolicy(input: {
     counts: true,
     kind,
     limit: effectiveLimit,
-    minIntervalMinutes: association?.dial_min_interval_minutes ?? fallbackInterval,
+    minIntervalMinutes:
+      kind === "no_contact"
+        ? unansweredIntervalMinutes
+        : (association?.dial_min_interval_minutes ?? fallbackInterval),
     limitAction:
       (association?.dial_limit_action as DialOccurrencePolicy["limitAction"]) ?? "exhaust_phone",
     associationId: association?.id ?? null

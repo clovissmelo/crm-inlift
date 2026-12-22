@@ -7,10 +7,25 @@ export function callRequiresComplementRegistration(input: {
   duration_seconds?: number | null;
 }): boolean {
   const slug = input.technical_slug?.trim() || null;
+  const duration = input.duration_seconds == null ? null : Number(input.duration_seconds);
+  // Duração zero: ninguém atendeu, mesmo se o desligamento tiver marcado atendimento.
+  if (duration === 0) return false;
   if (slug && UNANSWERED_TECHNICAL_SLUGS.has(slug)) return false;
+  // Duração em curso inclui o tempo chamando: sozinha não prova atendimento.
   if (slug === "answered") return true;
   if (input.answered_at) return true;
-  return (input.duration_seconds ?? 0) > 0;
+  return false;
+}
+
+/** Roteiro só avança depois do atendimento real da telefonia. */
+export function callScriptMayAdvance(input: {
+  id?: number | null;
+  status?: string | null;
+  answered_at?: string | null;
+}): boolean {
+  if ((input.id ?? 0) < 0) return true;
+  if (input.answered_at?.trim()) return true;
+  return input.status === "in_progress";
 }
 
 /** Exibição em “Atendeu?” — alinhada ao resultado técnico da ligação. */

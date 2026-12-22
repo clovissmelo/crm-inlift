@@ -2,6 +2,7 @@ import { all, get, nowIso, run } from "@/lib/db";
 import { normalizeApi4comCalledNumber } from "@/lib/api4com/phone";
 import { CONTACT_PRIMARY_ORDER_SQL } from "@/lib/contacts";
 import type { CallStrategySettings } from "@/lib/call-strategy/settings";
+import { ensureOutdatedPhoneSchema } from "@/lib/attendance/ensure-outdated-phone";
 
 export type ClientPhoneRow = {
   id: number;
@@ -23,6 +24,7 @@ export type ClientPhoneRow = {
 };
 
 export async function syncClientPhonesFromContacts(clientId: number): Promise<void> {
+  await ensureOutdatedPhoneSchema();
   const contacts = await all<{
     id: number;
     phone: string | null;
@@ -127,6 +129,7 @@ export async function listClientPhonesWithState(clientId: number): Promise<Clien
       FROM client_phones cp
       LEFT JOIN client_phone_dial_state st ON st.client_phone_id = cp.id
       WHERE cp.client_id = @clientId
+        AND cp.outdated_at IS NULL
       ORDER BY cp.sort_order, cp.id
     `,
     { clientId }

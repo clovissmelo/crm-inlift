@@ -1450,6 +1450,56 @@ table.data-table td.prospeccao-col-phone-count__value {
   flex-shrink: 0;
 }
 
+.call-reg-contact-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.call-reg-contact-picker-lead {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.call-reg-contact-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.call-reg-contact-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  font-size: 1rem;
+  text-align: left;
+}
+
+.call-reg-contact-choice.is-active {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+.call-reg-contact-choice-name {
+  font-weight: 600;
+}
+
+.call-reg-contact-choice-meta {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  opacity: 0.88;
+}
+
+.call-reg-contact-new {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  font-size: 1rem;
+  text-align: left;
+}
+
 .cadastro-list-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1776,6 +1826,17 @@ table.data-table td.prospeccao-col-phone-count__value {
 .api4com-telephony-topbar-btn--offline {
   color: #f87171;
   border-color: rgba(248, 113, 113, 0.4);
+}
+
+.api4com-telephony-topbar-btn--dialer {
+  background: #fff;
+  color: #111;
+  border-color: #fff;
+}
+
+.api4com-telephony-topbar-btn--dialer:hover {
+  background: #f4f4f5;
+  color: #111;
 }
 
 .api4com-telephony-topbar-strike {
@@ -2105,11 +2166,70 @@ table.data-table td.prospeccao-col-phone-count__value {
   line-height: 1.35;
 }
 
+.api4com-webphone-line-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.api4com-webphone-status-icon {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 999px;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+
+.api4com-webphone-status-icon--off {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+}
+
+.api4com-webphone-status-icon--online {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+}
+
+.api4com-webphone-status-icon--busy {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+}
+
+.api4com-webphone-connect-btn {
+  min-height: 3.15rem;
+  padding: 0.85rem 1.1rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #fff;
+  background: #16a34a;
+  border-color: #15803d;
+}
+
+.api4com-webphone-connect-btn:hover:not(:disabled) {
+  background: #15803d;
+  border-color: #166534;
+  color: #fff;
+}
+
+.api4com-webphone-connect-btn:disabled {
+  opacity: 0.7;
+}
+
 .api4com-webphone-dock-user-name {
   margin: 0.15rem 0 0;
   font-size: 0.8125rem;
   color: var(--muted);
   line-height: 1.3;
+}
+
+.api4com-webphone-ramal-line {
+  margin: 0.45rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.35;
 }
 
 .api4com-webphone-active-call {
@@ -2143,6 +2263,13 @@ table.data-table td.prospeccao-col-phone-count__value {
 .api4com-webphone-disconnect-btn:hover:not(:disabled) {
   background: rgba(127, 29, 29, 0.35);
   color: #fecaca;
+}
+
+.api4com-webphone-disconnect-btn--large {
+  min-height: 3.15rem;
+  padding: 0.85rem 1.1rem;
+  font-size: 1.125rem;
+  font-weight: 700;
 }
 
 .api4com-webphone-dock-intro {
@@ -3972,6 +4099,10 @@ table.data-table td.prospeccao-col-phone-count__value {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
+}
+
+.client-contact-phone-struck {
+  text-decoration: line-through;
 }
 
 .client-contact-last-call {

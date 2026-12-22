@@ -35,6 +35,8 @@ import {
   parseContactProfileTags
 } from "@/lib/script-flow-capture-contact-utils";
 import { CallDialContextBanner } from "@/components/call-dial-context-banner";
+import { CallLiveControls } from "@/components/call-live-controls";
+import { callScriptMayAdvance } from "@/lib/api4com/call-registration";
 import "./call-script-guide.css";
 
 type ScriptPickerContact = {
@@ -79,6 +81,7 @@ export type ActiveCallForScript = {
   /** Preenchido no cliente com o usuário logado (quem conduz o script). */
   user_name?: string | null;
   status: string;
+  answered_at?: string | null;
   script_flow_log?: unknown;
 };
 
@@ -176,6 +179,7 @@ export function CallScriptGuidePanel({
     setCaptureContactNotice(null);
   }, [stepId]);
 
+  const scriptUnlocked = callScriptMayAdvance(call);
   const currentScreenForContacts = flow && stepId ? (flow.screens[stepId] ?? null) : null;
   const needsContactPicker = Boolean(currentScreenForContacts && screenCreatesContact(currentScreenForContacts));
 
@@ -446,7 +450,7 @@ export function CallScriptGuidePanel({
       contact_layer?: "decisor" | "outra" | "ninguem";
     }
   ) {
-    if (!screen || !stepId) return;
+    if (!scriptUnlocked || !screen || !stepId) return;
     const payload: Omit<CallScriptLogEntry, "at"> = {
       step_id: stepId,
       step_title: screen.title,
@@ -705,18 +709,32 @@ export function CallScriptGuidePanel({
               {[call.client_name, call.product_name].filter(Boolean).join(" · ") || "Cliente"}
             </p>
           </div>
-          <button type="button" className="btn btn-icon-sm" onClick={onCollapse} title="Recolher script">
-            <PanelRightClose size={18} aria-hidden />
-          </button>
+          <div className="call-script-panel-head-actions">
+            <CallLiveControls callId={call.id} callStatus={call.status} />
+            <button type="button" className="btn btn-icon-sm" onClick={onCollapse} title="Recolher script">
+              <PanelRightClose size={18} aria-hidden />
+            </button>
+          </div>
         </header>
 
         <div className="call-script-panel-body">
-          {showStepTitleBanner ? (
+          {!scriptUnlocked ? (
+            <div>
+              <p className="call-script-step-content">
+                {call.status === "ringing" || call.status === "initiating"
+                  ? "Chamando. O roteiro libera quando a ligação for atendida."
+                  : "Aguardando atendimento. O roteiro libera quando a ligação for atendida."}
+              </p>
+              <p className="muted">
+                Status da ligação: <strong>{callScriptStatusLabel(call.status)}</strong>
+              </p>
+            </div>
+          ) : showStepTitleBanner ? (
             <div className="panel call-script-step-banner">{screen!.title}</div>
           ) : (
             <CallDialContextBanner callId={call.id} compact />
           )}
-          {scriptCompleted ? (
+          {!scriptUnlocked ? null : scriptCompleted ? (
             <div>
               <p className="muted">
                 Roteiro concluído. A ligação continua até você desligar; o complemento de registro abre em seguida.
@@ -1010,7 +1028,7 @@ export function CallScriptGuidePanel({
 
         <footer className="call-script-panel-foot">
           <div className="call-script-panel-foot-actions">
-            <button type="button" className="btn" disabled={!flow} onClick={restartFlow}>
+            <button type="button" className="btn" disabled={!flow || !scriptUnlocked} onClick={restartFlow}>
               Reiniciar etapas
             </button>
             {onDeferRegistration ? (

@@ -8,6 +8,7 @@ export type WarmScreenAssistedCallRow = {
   product_name: string | null;
   contact_name: string | null;
   status: string;
+  answered_at: string | null;
   script_flow_log: unknown;
 };
 
@@ -23,6 +24,7 @@ export async function getWarmScreenAssistedCallContext(userId: number): Promise<
         p.name AS product_name,
         ct.name AS contact_name,
         c.status,
+        c.answered_at,
         c.script_flow_log
       FROM api4com_calls c
       INNER JOIN warm_screen_execution_items i ON i.api4com_call_row_id = c.id

@@ -1,4 +1,5 @@
 import { all } from "@/lib/db";
+import { ensureOutdatedPhoneSchema } from "@/lib/attendance/ensure-outdated-phone";
 import { spDayEndUtcIso, spDayStartUtcIso } from "@/lib/datetime";
 import { isMobileBr, phoneDigits } from "@/lib/format";
 import type { ClientListItem } from "@/lib/types";
@@ -13,6 +14,10 @@ import {
   type ResolvedQueuePriority
 } from "@/lib/call-strategy/resolve-queue-priority";
 import { sortPrioritiesForDisplay } from "@/lib/prospeccao-priority-queue-admin";
+import {
+  ensureRecentEndedCallsCounted,
+  refreshUnansweredPhoneCooldowns
+} from "@/lib/call-strategy/record-attempt";
 
 type RawRow = {
   id: number;
@@ -86,6 +91,24 @@ function buildFilters(filters: ClientFilters, todayStart: string, todayEnd: stri
       AND NOT EXISTS (
         SELECT 1 FROM follow_ups fu2
         WHERE fu2.client_id = clients.id AND fu2.status = 'pending' AND fu2.scheduled_at <= @nowIso
+      )
+    )`,
+    `(
+      EXISTS (
+        SELECT 1 FROM follow_ups fu
+        WHERE fu.client_id = clients.id AND fu.status = 'pending' AND fu.scheduled_at <= @nowIso
+      )
+      OR NOT EXISTS (
+        SELECT 1 FROM client_phones cp WHERE cp.client_id = clients.id
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM client_phones cp
+        LEFT JOIN client_phone_dial_state st ON st.client_phone_id = cp.id
+        WHERE cp.client_id = clients.id
+          AND cp.outdated_at IS NULL
+          AND COALESCE(st.status, 'available') <> 'exhausted'
+          AND (st.next_eligible_at IS NULL OR st.next_eligible_at <= @nowIso)
       )
     )`
   ];
@@ -181,6 +204,13 @@ export type ProspeccaoPriorityCountRow = {
 };
 
 async function loadEnrichedProspeccaoRows(filters: ClientFilters): Promise<EnrichedRow[]> {
+  await ensureOutdatedPhoneSchema().catch(() => undefined);
+  try {
+    await ensureRecentEndedCallsCounted();
+    await refreshUnansweredPhoneCooldowns();
+  } catch {
+    /* a fila continua mesmo se a recuperação de tentativas falhar */
+  }
   const todayStart = spDayStartUtcIso();
   const todayEnd = spDayEndUtcIso();
   const nowIso = new Date().toISOString();
@@ -213,12 +243,19 @@ async function loadEnrichedProspeccaoRows(filters: ClientFilters): Promise<Enric
         (
           SELECT c.phone FROM contacts c
           WHERE c.client_id = clients.id AND NULLIF(trim(c.phone), '') IS NOT NULL
+            AND COALESCE(c.phone_outdated, false) = false
           ORDER BY ${CONTACT_PRIMARY_ORDER_SQL} LIMIT 1
         ) AS primary_phone,
         (
-          SELECT COALESCE(NULLIF(trim(c.whatsapp), ''), NULLIF(trim(c.phone), ''))
+          SELECT COALESCE(
+            CASE WHEN COALESCE(c.whatsapp_outdated, false) = false THEN NULLIF(trim(c.whatsapp), '') END,
+            CASE WHEN COALESCE(c.phone_outdated, false) = false THEN NULLIF(trim(c.phone), '') END
+          )
           FROM contacts c WHERE c.client_id = clients.id
-            AND (NULLIF(trim(c.whatsapp), '') IS NOT NULL OR NULLIF(trim(c.phone), '') IS NOT NULL)
+            AND (
+              (NULLIF(trim(c.whatsapp), '') IS NOT NULL AND COALESCE(c.whatsapp_outdated, false) = false)
+              OR (NULLIF(trim(c.phone), '') IS NOT NULL AND COALESCE(c.phone_outdated, false) = false)
+            )
           ORDER BY ${CONTACT_PRIMARY_ORDER_SQL} LIMIT 1
         ) AS primary_whatsapp,
         (
@@ -237,10 +274,13 @@ async function loadEnrichedProspeccaoRows(filters: ClientFilters): Promise<Enric
         EXISTS (SELECT 1 FROM approaches a WHERE a.client_id = clients.id) AS has_approach,
         COALESCE(clients.prospeccao_completed_dial_rounds, 0) AS completed_dial_rounds,
         (
-          SELECT COUNT(*)::int FROM phone_dial_attempts pda WHERE pda.client_id = clients.id
+          SELECT COUNT(*)::int FROM phone_dial_attempts pda
+          WHERE pda.client_id = clients.id
+            AND COALESCE(pda.commercial_slug, '') <> 'descartar_registro'
         ) AS dial_attempt_count,
         (
-          SELECT COUNT(*)::int FROM client_phones cph WHERE cph.client_id = clients.id
+          SELECT COUNT(*)::int FROM client_phones cph
+          WHERE cph.client_id = clients.id AND cph.outdated_at IS NULL
         ) AS phone_count,
         pending_fu.scheduled_at AS pending_return_at,
         (pending_fu.scheduled_at IS NOT NULL AND pending_fu.scheduled_at < @todayStart) AS return_overdue,

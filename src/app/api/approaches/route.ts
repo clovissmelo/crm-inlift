@@ -21,6 +21,9 @@ import { recordDialAttemptFromApproach } from "@/lib/call-strategy/record-attemp
 import { syncClientPhonesFromContacts } from "@/lib/call-strategy/client-phones";
 import { exitProspeccaoCommercial } from "@/lib/call-strategy/queue-eval";
 import { setContactAsPrimaryPhone } from "@/lib/contacts";
+import { isOutdatedPhoneSlug } from "@/lib/attendance/outdated-phone";
+import { markDialedPhoneOutdated } from "@/lib/attendance/ensure-outdated-phone";
+import { evaluateProspeccaoQueueAfterAttempt } from "@/lib/call-strategy/queue-eval";
 
 export async function POST(request: Request) {
   const user = await requireApiUser();
@@ -57,9 +60,10 @@ export async function POST(request: Request) {
     collect_notes: boolean;
     require_final_registration: boolean;
     layer: string;
+    slug: string;
   }>(
     `SELECT name, suggest_follow_up, lead_qualification, require_schedule_return, requires_meeting,
-      allowed_next_actions, ask_decision_maker, mark_phone_verified, collect_notes, require_final_registration, layer
+      allowed_next_actions, ask_decision_maker, mark_phone_verified, collect_notes, require_final_registration, layer, slug
      FROM approach_result_types WHERE id = @id AND status = 'active'`,
     { id: data.result_type_id }
   );
@@ -213,6 +217,23 @@ export async function POST(request: Request) {
         contactOutcomeTypeId: data.contact_outcome_type_id
       });
 
+      if (isOutdatedPhoneSlug(resultType.slug)) {
+        let phoneDialed: string | null = null;
+        if (data.api4com_call_row_id) {
+          const call = await get<{ phone_dialed: string | null }>(
+            "SELECT phone_dialed FROM api4com_calls WHERE id = @id",
+            { id: data.api4com_call_row_id }
+          );
+          phoneDialed = call?.phone_dialed ?? null;
+        }
+        await markDialedPhoneOutdated({
+          clientId: data.client_id,
+          phoneDialed,
+          contactId: data.contact_id
+        });
+        await evaluateProspeccaoQueueAfterAttempt(data.client_id, data.product_id);
+      }
+
       if (enforced?.exit_prospeccao_product && data.product_id) {
         const reason =
           attendanceRule?.operational_action === "reuniao_agendada"
@@ -230,6 +251,7 @@ export async function POST(request: Request) {
 
     if (
       registrationStatus === "final" &&
+      !isOutdatedPhoneSlug(resultType.slug) &&
       (await shouldMarkPhoneVerifiedForApproach({
         contact_id: data.contact_id,
         contact_outcome_type_id: data.contact_outcome_type_id,

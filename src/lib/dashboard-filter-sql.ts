@@ -33,7 +33,10 @@ export function buildDashboardFilters(input: DashboardStatsFilters = {}): BuiltD
   const callOrigin = input.call_origin ?? "all";
 
   let clientFilter = "1=1";
-  let approachFilter = "1=1";
+  let approachFilter = `1=1 AND NOT EXISTS (
+    SELECT 1 FROM approach_result_types discard_rt
+    WHERE discard_rt.id = a.result_type_id AND discard_rt.slug = 'descartar_registro'
+  )`;
   let meetingFilter = "1=1";
   let dialAttemptFilter = "p.consumes_cycle = true";
   const params: Record<string, string | number> = {};

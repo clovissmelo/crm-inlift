@@ -1,19 +1,16 @@
 "use client";
 
 import clsx from "clsx";
-import { Phone, PhoneOff, X } from "lucide-react";
+import { Phone, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Api4comDialPad } from "@/components/api4com-dial-pad";
 import type { WebphoneRegistrationState } from "@/components/api4com-webphone-provider";
-import { apiErrorText } from "@/lib/api-error-text";
 import type { Api4comDialIdentity } from "@/lib/api4com/dial-identity-shared";
-import { normalizeApi4comCalledNumber } from "@/lib/api4com/phone";
 
 const STATUS_LABEL: Record<WebphoneRegistrationState, string> = {
   idle: "Desconectado",
-  loading: "Carregando discador…",
-  connecting: "Conectando ramal…",
-  registered: "Ramal online",
+  loading: "Conectando…",
+  connecting: "Conectando…",
+  registered: "Conectado",
   error: "Erro na telefonia",
   needs_config: "Configuração pendente"
 };
@@ -32,14 +29,7 @@ export function Api4comWebphoneDock({
   isAdmin,
   hasOwnExtension,
   registeredUserId,
-  onPrepareForDial,
-  hasActiveSipCall,
-  onHangUp,
-  onRecoverFromDialFailure,
-  beginDialAssist,
-  endDialAssist,
-  isMicMuted,
-  onToggleMicMuted
+  hasActiveSipCall
 }: {
   open: boolean;
   onClose: () => void;
@@ -54,20 +44,9 @@ export function Api4comWebphoneDock({
   isAdmin: boolean;
   hasOwnExtension: boolean;
   registeredUserId: number | null;
-  onPrepareForDial: (userId: number) => Promise<boolean>;
   hasActiveSipCall: boolean;
-  onHangUp: (callRecordId?: number | null) => Promise<void>;
-  onRecoverFromDialFailure: (callRecordId?: number | null) => Promise<void>;
-  beginDialAssist: () => void;
-  endDialAssist: () => void;
-  isMicMuted: boolean;
-  onToggleMicMuted: () => void;
 }) {
-  const [testNumber, setTestNumber] = useState("");
-  const [testDialing, setTestDialing] = useState(false);
-  const [testError, setTestError] = useState<string | null>(null);
-  const [activeCallRecordId, setActiveCallRecordId] = useState<number | null>(null);
-  const [hangingUp, setHangingUp] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [identities, setIdentities] = useState<Api4comDialIdentity[]>([]);
   const [identitiesLoading, setIdentitiesLoading] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
@@ -82,7 +61,7 @@ export function Api4comWebphoneDock({
         if (cancelled) return;
         if (!res.ok) {
           setIdentities([]);
-          setTestError(data.error ?? "Não foi possível carregar os ramais.");
+          setActionError(data.error ?? "Não foi possível carregar os ramais.");
           return;
         }
         setIdentities(data.items ?? []);
@@ -90,7 +69,7 @@ export function Api4comWebphoneDock({
       .catch(() => {
         if (!cancelled) {
           setIdentities([]);
-          setTestError("Não foi possível carregar os ramais.");
+          setActionError("Não foi possível carregar os ramais.");
         }
       })
       .finally(() => {
@@ -123,106 +102,34 @@ export function Api4comWebphoneDock({
     return null;
   }, [selectedUserId, registeredUserId, hasOwnExtension, sessionUserId]);
 
-  const selectedIdentity = identities.find((u) => u.id === dialUserId) ?? null;
   const ownIdentity = identities.find((u) => u.id === sessionUserId) ?? null;
-  const showIdentityPicker = isAdmin;
+  const showIdentityPicker = isAdmin && status !== "registered";
   const canConnect = dialUserId != null && (hasOwnExtension || isAdmin);
 
   if (!open) return null;
 
   const online = status === "registered";
-  const callActive = hasActiveSipCall || activeCallRecordId != null;
-  const showHangUp = callActive || testDialing;
-
-  async function startTestCall() {
-    const normalized = normalizeApi4comCalledNumber(testNumber.trim());
-    if (!normalized) {
-      setTestError("Número inválido. Use DDD + número (10 ou 11 dígitos), sem repetir o 55.");
-      return;
-    }
-    if (dialUserId == null) {
-      setTestError("Escolha um ramal antes de ligar.");
-      return;
-    }
-    setTestDialing(true);
-    setTestError(null);
-    setActiveCallRecordId(null);
-    const ready = await onPrepareForDial(dialUserId);
-    if (!ready) {
-      setTestDialing(false);
-      setTestError("Conecte o ramal antes de ligar.");
-      return;
-    }
-    beginDialAssist();
-    const payload: Record<string, unknown> = { phone: normalized };
-    if (dialUserId !== sessionUserId) payload.dial_as_user_id = dialUserId;
-    let data: unknown = null;
-    let res: Response;
-    try {
-      res = await fetch("/api/api4com/calls", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      try {
-        data = await res.json();
-      } catch {
-        data = null;
-      }
-    } finally {
-      endDialAssist();
-    }
-    setTestDialing(false);
-    if (!res.ok) {
-      const failBody = data as { call_record_id?: number };
-      await onRecoverFromDialFailure(failBody.call_record_id ?? activeCallRecordId);
-      setActiveCallRecordId(null);
-      setTestError(apiErrorText(data, "Não foi possível iniciar a ligação."));
-      return;
-    }
-    const body = data as { call_record_id?: number };
-    if (body.call_record_id) setActiveCallRecordId(body.call_record_id);
-  }
-
-  async function hangUpCall() {
-    setHangingUp(true);
-    setTestError(null);
-    try {
-      await onHangUp(activeCallRecordId);
-      setActiveCallRecordId(null);
-    } finally {
-      setHangingUp(false);
-      setTestDialing(false);
-    }
-  }
+  const busy = connecting || status === "connecting" || status === "loading";
+  const ramalLabel = [extension, targetUserName].filter(Boolean).join(" - ");
 
   function connectSelected() {
     if (dialUserId == null) {
-      setTestError("Escolha um ramal para conectar.");
+      setActionError("Escolha um ramal para conectar.");
       return;
     }
-    setTestError(null);
+    setActionError(null);
     onConnect(dialUserId);
   }
 
   return (
     <>
-      <button type="button" className="api4com-webphone-backdrop" aria-label="Fechar discador" onClick={onClose} />
-      <div className="api4com-webphone-dock api4com-webphone-dock--center" role="dialog" aria-label="Discador API4COM">
+      <button type="button" className="api4com-webphone-backdrop" aria-label="Fechar linha telefônica" onClick={onClose} />
+      <div className="api4com-webphone-dock api4com-webphone-dock--center" role="dialog" aria-label="Linha telefônica">
         <div className="api4com-webphone-dock-inner panel">
           <div className="api4com-webphone-dock-head">
             <div className="api4com-webphone-dock-title">
               <Phone size={18} aria-hidden />
-              <span>Telefone CRM</span>
-              <span
-                className={clsx(
-                  "api4com-webphone-dot",
-                  online && "api4com-webphone-dot--online",
-                  status === "connecting" || status === "loading" ? "api4com-webphone-dot--busy" : null,
-                  status === "error" ? "api4com-webphone-dot--error" : null
-                )}
-                aria-hidden
-              />
+              <span>Linha telefônica</span>
             </div>
             <button type="button" className="btn btn-icon-sm" onClick={onClose} aria-label="Fechar painel">
               <X size={18} />
@@ -230,16 +137,22 @@ export function Api4comWebphoneDock({
           </div>
 
           <div className="api4com-webphone-dock-status-block">
-            <p className="api4com-webphone-dock-status">
+            <p className="api4com-webphone-line-status">
+              <span>Status:</span>
+              <span
+                className={clsx(
+                  "api4com-webphone-status-icon",
+                  online && "api4com-webphone-status-icon--online",
+                  busy && "api4com-webphone-status-icon--busy",
+                  !online && !busy ? "api4com-webphone-status-icon--off" : null
+                )}
+                aria-hidden
+              />
               <strong>{STATUS_LABEL[status]}</strong>
-              {extension ? (
-                <>
-                  {" "}
-                  · ramal <code>{extension}</code>
-                </>
-              ) : null}
             </p>
-            {targetUserName ? <p className="api4com-webphone-dock-user-name">{targetUserName}</p> : null}
+            {online && ramalLabel ? (
+              <p className="api4com-webphone-ramal-line">Ramal: {ramalLabel}</p>
+            ) : null}
           </div>
 
           {showIdentityPicker ? (
@@ -248,11 +161,11 @@ export function Api4comWebphoneDock({
               <select
                 className="input"
                 value={dialUserId != null ? String(dialUserId) : ""}
-                disabled={connecting || testDialing || hangingUp || callActive || identitiesLoading}
+                disabled={connecting || identitiesLoading}
                 onChange={(e) => {
                   const next = Number(e.target.value);
                   setSelectedUserId(Number.isFinite(next) && next > 0 ? next : null);
-                  setTestError(null);
+                  setActionError(null);
                 }}
               >
                 <option value="">{identitiesLoading ? "Carregando ramais…" : "Selecione o ramal…"}</option>
@@ -269,15 +182,10 @@ export function Api4comWebphoneDock({
                     </option>
                   ))}
               </select>
-              {selectedIdentity ? (
-                <span className="muted api4com-webphone-identity-meta">
-                  {selectedIdentity.email}
-                </span>
-              ) : null}
             </label>
           ) : null}
 
-          {callActive ? (
+          {hasActiveSipCall ? (
             <div className="api4com-webphone-active-call" role="status">
               Ligação Ativa
             </div>
@@ -288,11 +196,8 @@ export function Api4comWebphoneDock({
             <div className="api4com-webphone-dock-intro">
               <p className="api4com-webphone-dock-detail">
                 {isAdmin
-                  ? "Escolha o ramal e conecte para discagem manual."
-                  : "Conecte o seu ramal para realização de chamadas."}
-              </p>
-              <p className="api4com-webphone-dock-note muted">
-                Feche a extensão Webphone da API4COM no Chrome se estiver aberta.
+                  ? "Escolha o ramal e conecte para realizar chamadas."
+                  : "Conecte seu ramal para realizar chamadas."}
               </p>
             </div>
           ) : null}
@@ -303,24 +208,14 @@ export function Api4comWebphoneDock({
           ) : null}
 
           {online ? (
-            <div className="api4com-webphone-dock-session-actions">
+            <div className="api4com-webphone-dock-actions">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={connecting || !canConnect}
-                onClick={connectSelected}
-              >
-                <Phone size={16} aria-hidden />
-                Reconectar
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm api4com-webphone-disconnect-btn"
-                disabled={connecting || callActive || hangingUp || testDialing}
-                title={callActive ? "Desligue a ligação antes de desconectar o ramal" : undefined}
+                className="btn btn-block api4com-webphone-disconnect-btn api4com-webphone-disconnect-btn--large"
+                disabled={connecting || hasActiveSipCall}
+                title={hasActiveSipCall ? "Desligue a ligação antes de desconectar o ramal" : undefined}
                 onClick={onDisconnect}
               >
-                <PhoneOff size={16} aria-hidden />
                 Desconectar
               </button>
             </div>
@@ -328,35 +223,16 @@ export function Api4comWebphoneDock({
             <div className="api4com-webphone-dock-actions">
               <button
                 type="button"
-                className="btn btn-primary btn-block"
+                className="btn btn-block api4com-webphone-connect-btn"
                 disabled={connecting || !canConnect}
                 onClick={connectSelected}
               >
-                {connecting ? "Conectando…" : "Conectar ramal"}
+                {connecting ? "Conectando…" : "Conectar"}
               </button>
             </div>
           )}
 
-          {online ? (
-            <div className="api4com-webphone-test-dial">
-              <p className="api4com-webphone-test-dial-heading">Discador de chamadas manual</p>
-              <Api4comDialPad
-                value={testNumber}
-                onChange={setTestNumber}
-                onDial={() => void startTestCall()}
-                dialing={testDialing}
-                disabled={hangingUp}
-                isMuted={isMicMuted}
-                onToggleMute={onToggleMicMuted}
-                showHangUp={showHangUp}
-                onHangUp={() => void hangUpCall()}
-                hangingUp={hangingUp}
-              />
-              {testError ? <p className="alert alert-error api4com-webphone-test-msg">{testError}</p> : null}
-            </div>
-          ) : testError ? (
-            <p className="alert alert-error api4com-webphone-test-msg">{testError}</p>
-          ) : null}
+          {actionError ? <p className="alert alert-error api4com-webphone-test-msg">{actionError}</p> : null}
         </div>
       </div>
     </>

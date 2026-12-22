@@ -1,11 +1,10 @@
+import { callRequiresComplementRegistration } from "@/lib/api4com/call-registration";
 import { formatCallScriptLogForNotes, normalizeCallScriptLog } from "@/lib/call-script-log";
 import { getContactOutcomeTypeBySlug } from "@/lib/classifications/contact-commercial";
 import { recordDialAttemptFromApproach } from "@/lib/call-strategy/record-attempt";
 import { createApproach } from "@/lib/approaches";
 import { get, run, nowIso } from "@/lib/db";
 import { getAttendanceRuleBySlug } from "@/lib/attendance/rules-repo";
-
-const AUTO_TECH_SLUGS = new Set(["no_answer", "busy", "invalid_number"]);
 
 /** Registra tentativa automática pós-webhook para não-atendimento (sem modal BDR). */
 export async function tryServerAutoRegisterNoContact(callId: number): Promise<boolean> {
@@ -19,13 +18,15 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
     approach_id: number | null;
     ended_at: string | null;
     started_at: string | null;
+    duration_seconds: number | null;
+    answered_at: string | null;
     api4com_call_id: string | null;
     result_pending: boolean;
     script_flow_log: unknown;
   }>(
     `
       SELECT id, user_id, client_id, contact_id, product_id, technical_result_type_id,
-        approach_id, ended_at, started_at, api4com_call_id, result_pending, script_flow_log
+        approach_id, ended_at, started_at, duration_seconds, answered_at, api4com_call_id, result_pending, script_flow_log
       FROM api4com_calls WHERE id = @id
     `,
     { id: callId }
@@ -38,7 +39,19 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
     "SELECT id FROM approaches WHERE api4com_call_row_id = @callId LIMIT 1",
     { callId }
   );
-  if (dup) return false;
+  if (dup) {
+    await run(
+      `
+        UPDATE api4com_calls SET
+          approach_id = @approachId,
+          result_pending = false,
+          updated_at = @now
+        WHERE id = @id AND approach_id IS NULL
+      `,
+      { id: call.id, approachId: dup.id, now: nowIso() }
+    );
+    return true;
+  }
 
   let technicalSlug: string | null = null;
   if (call.technical_result_type_id) {
@@ -46,11 +59,17 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
       "SELECT slug, answered FROM call_technical_result_types WHERE id = @id",
       { id: call.technical_result_type_id }
     );
-    if (t?.answered) return false;
     technicalSlug = t?.slug ?? null;
   }
-  if (!technicalSlug || !AUTO_TECH_SLUGS.has(technicalSlug)) return false;
-  if (technicalSlug === "call_failed") return false;
+  if (
+    callRequiresComplementRegistration({
+      answered_at: call.answered_at,
+      technical_slug: technicalSlug,
+      duration_seconds: call.duration_seconds
+    })
+  ) {
+    return false;
+  }
 
   const semContato = await get<{ id: number }>(
     "SELECT id FROM approach_result_types WHERE slug = 'sem_contato' AND status = 'active' LIMIT 1"
@@ -84,17 +103,6 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
     registration_status: "final"
   });
 
-  await recordDialAttemptFromApproach({
-    approachId,
-    clientId: call.client_id,
-    userId: call.user_id,
-    contactId: call.contact_id,
-    productId: call.product_id,
-    api4comCallRowId: call.id,
-    resultTypeId: semContato.id,
-    contactOutcomeTypeId: contactOutcome.id
-  });
-
   await run(
     `
       UPDATE api4com_calls SET
@@ -105,6 +113,21 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
     `,
     { id: call.id, approachId, now: nowIso() }
   );
+
+  try {
+    await recordDialAttemptFromApproach({
+      approachId,
+      clientId: call.client_id,
+      userId: call.user_id,
+      contactId: call.contact_id,
+      productId: call.product_id,
+      api4comCallRowId: call.id,
+      resultTypeId: semContato.id,
+      contactOutcomeTypeId: contactOutcome.id
+    });
+  } catch {
+    /* o histórico da ligação não pode depender da contagem da estratégia */
+  }
 
   return true;
 }

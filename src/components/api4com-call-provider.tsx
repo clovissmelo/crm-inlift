@@ -190,11 +190,9 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
           const data = (await settleRes.json()) as { requires_complement?: boolean; registered?: boolean };
           // Só fecha sozinho se já registrou abordagem (ex.: sem contato automático).
           // Ligação encerrada sem approach precisa do complemento — senão some do dashboard.
+          // Não atendeu: o registro automático tira a pendência, mas o status fica na tela até finalizar.
           if (data.registered) {
             autoOpenedRef.current.add(callId);
-            holdResultCallIdRef.current = null;
-            setResultCallId(null);
-            setPanelCollapsed(true);
             void refreshPending();
             return;
           }

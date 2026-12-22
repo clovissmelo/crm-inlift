@@ -304,10 +304,20 @@ export function ClientContactShortcuts({
           if (fromStrategy.length) list = fromStrategy;
         }
       }
-      const sorted = sortContactDialOptions(list);
+      const sorted = sortContactDialOptions(list).filter(
+        (o) => o.eligibleNow !== false && o.status !== "exhausted"
+      );
       setPickerOptions(sorted);
       if (sorted.length === 0) {
-        setDialError("Nenhum telefone cadastrado para este lead.");
+        const nextAt = list
+          .map((o) => o.nextEligibleAt)
+          .filter((v): v is string => Boolean(v))
+          .sort()[0];
+        setDialError(
+          nextAt
+            ? `Nenhum número disponível agora. O próximo volta em ${formatDialPickerCallTime(nextAt)}.`
+            : "Nenhum telefone disponível para este lead."
+        );
       }
     } catch {
       const fallback = sortContactDialOptions(options);

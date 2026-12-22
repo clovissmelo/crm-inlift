@@ -3,6 +3,7 @@ import { normalizeCnpj } from "@/lib/format";
 import { parseLeadQualification } from "@/lib/lead-qualification";
 import type { ContactVerification } from "@/lib/types";
 import { parseContactProfileTags } from "@/lib/script-flow-capture-contact-utils";
+import { ensureOutdatedPhoneSchema } from "@/lib/attendance/ensure-outdated-phone";
 
 const CONTACT_VERIFICATION: ContactVerification[] = [
   "unverified",
@@ -57,7 +58,9 @@ export function serializeContactForDetailPage(row: Record<string, unknown>) {
     verification_status,
     is_primary_phone: Boolean(row.is_primary_phone),
     origin: (row.origin as string | null) ?? null,
-    profile_tags: parseContactProfileTags(row.profile_tags)
+    profile_tags: parseContactProfileTags(row.profile_tags),
+    phone_outdated: row.phone_outdated === true,
+    whatsapp_outdated: row.whatsapp_outdated === true
   };
 }
 
@@ -65,6 +68,9 @@ export async function getClientDetail(id: number) {
   const client = await get<Record<string, unknown>>("SELECT * FROM clients WHERE id = @id", { id });
   if (!client) return null;
 
+  await ensureOutdatedPhoneSchema().catch(() => {
+    /* cadastro segue mesmo se o status de telefone ainda não existir */
+  });
   const contacts = await all(
     "SELECT * FROM contacts WHERE client_id = @id ORDER BY is_primary_phone DESC, name",
     { id }

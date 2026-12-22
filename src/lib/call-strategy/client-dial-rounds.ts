@@ -16,7 +16,9 @@ export async function getClientDialRoundState(clientId: number): Promise<{
       SELECT
         COALESCE(c.prospeccao_completed_dial_rounds, 0) AS completed,
         (
-          SELECT COUNT(*)::text FROM phone_dial_attempts pda WHERE pda.client_id = c.id
+          SELECT COUNT(*)::text FROM phone_dial_attempts pda
+          WHERE pda.client_id = c.id
+            AND COALESCE(pda.commercial_slug, '') <> 'descartar_registro'
         ) AS attempts
       FROM clients c
       WHERE c.id = @clientId

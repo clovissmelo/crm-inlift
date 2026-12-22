@@ -108,6 +108,19 @@ async function runMigrations(sql: Sql) {
   await ensureLeadGenerationIbgeCacheTable(sql);
   await ensureWarmScreenSchemaColumns(sql);
   await ensureApi4comWebphoneColumns(sql);
+  await ensureOutdatedPhoneColumns(sql);
+}
+
+async function ensureOutdatedPhoneColumns(sql: Sql) {
+  await sql.unsafe(`
+    ALTER TABLE contacts
+      ADD COLUMN IF NOT EXISTS phone_outdated BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS whatsapp_outdated BOOLEAN NOT NULL DEFAULT false
+  `);
+  await sql.unsafe(`
+    ALTER TABLE client_phones
+      ADD COLUMN IF NOT EXISTS outdated_at TIMESTAMPTZ
+  `);
 }
 
 async function ensureApi4comWebphoneColumns(sql: Sql) {

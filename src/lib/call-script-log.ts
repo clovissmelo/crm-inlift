@@ -54,6 +54,16 @@ export type CallScriptLogEntry = {
   contact_register_mode?: "existing" | "new";
 };
 
+/** Contato escolhido ou criado na etapa de cadastro do roteiro. */
+export function contactIdFromScriptLog(log: CallScriptLogEntry[]): number | null {
+  for (let i = log.length - 1; i >= 0; i--) {
+    const entry = log[i]!;
+    const id = entry.selected_contact_id ?? entry.created_contact_id;
+    if (id != null && Number.isFinite(id) && id > 0) return id;
+  }
+  return null;
+}
+
 /** Última escolha do roteiro que define contato na ligação (Decisor / Outra / Ninguém). */
 export function meetingScheduleFromScriptLog(log: CallScriptLogEntry[]): string | null {
   for (let i = log.length - 1; i >= 0; i--) {

@@ -2,7 +2,7 @@ import { getCallById } from "@/lib/api4com/calls";
 import { callRequiresComplementRegistration } from "@/lib/api4com/call-registration";
 import { persistCallTechnicalResult } from "@/lib/api4com/persist-technical-result";
 import { tryServerAutoRegisterNoContact } from "@/lib/attendance/auto-register-no-contact";
-import { get } from "@/lib/db";
+import { get, nowIso, run } from "@/lib/db";
 
 export async function autoSettleApi4comCall(callId: number, userId: number): Promise<{
   registered: boolean;
@@ -25,15 +25,22 @@ export async function autoSettleApi4comCall(callId: number, userId: number): Pro
     duration_seconds: number | null;
     result_pending: boolean;
     approach_id: number | null;
+    ended_at: string | null;
+    client_id: number | null;
   }>(
     `
-      SELECT c.answered_at, tr.slug AS technical_slug, c.duration_seconds, c.result_pending, c.approach_id
+      SELECT c.answered_at, tr.slug AS technical_slug, c.duration_seconds, c.result_pending, c.approach_id,
+        c.ended_at, c.client_id
       FROM api4com_calls c
       LEFT JOIN call_technical_result_types tr ON tr.id = c.technical_result_type_id
       WHERE c.id = @id
     `,
     { id: callId }
   );
+
+  if (fresh?.approach_id) {
+    return { registered: true, requires_complement: false };
+  }
 
   const requires_complement = fresh
     ? callRequiresComplementRegistration({
@@ -43,11 +50,20 @@ export async function autoSettleApi4comCall(callId: number, userId: number): Pro
       })
     : false;
 
-  // Não dispensar pendência sem abordagem: isso some a ligação do dashboard
-  // (Abordagens/Ligações só contam approaches). Mantém aberto para o BDR registrar
-  // ou para um próximo settle auto-registrar sem contato.
-  if (!requires_complement && fresh?.result_pending && !fresh.approach_id) {
-    return { registered: false, requires_complement: true };
+  if (fresh?.ended_at && !requires_complement && !fresh.approach_id) {
+    const registeredNow = await tryServerAutoRegisterNoContact(callId);
+    if (registeredNow) return { registered: true, requires_complement: false };
+    // Sem lead vinculado não há complemento: a ligação não fica pendente.
+    if (!fresh.client_id) {
+      await run(
+        `
+          UPDATE api4com_calls SET result_pending = false, updated_at = @now
+          WHERE id = @id AND approach_id IS NULL
+        `,
+        { id: callId, now: nowIso() }
+      );
+      return { registered: true, requires_complement: false };
+    }
   }
 
   return { registered: false, requires_complement };

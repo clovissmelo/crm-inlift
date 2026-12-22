@@ -8,6 +8,7 @@ import {
   type DashboardPeriod
 } from "@/lib/datetime";
 import { getOpportunityDashboardMetrics } from "@/lib/opportunity-pipeline";
+import { ensureRecentEndedCallsCounted } from "@/lib/call-strategy/record-attempt";
 import type {
   DashboardProductBreakdownRow,
   DashboardStatsFilters,
@@ -178,6 +179,11 @@ async function loadWhatsAppReport(
 }
 
 export async function loadDashboardStats(input: DashboardStatsFilters = {}): Promise<DashboardStatsPayload> {
+  try {
+    await ensureRecentEndedCallsCounted();
+  } catch {
+    /* o dashboard continua mesmo se a recuperação de tentativas falhar */
+  }
   const {
     period,
     productId,

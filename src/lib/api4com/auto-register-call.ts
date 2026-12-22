@@ -1,4 +1,5 @@
 import { defaultNextTypeForResult, resolveAllowedNextActions } from "@/lib/approach-next-actions";
+import { callRequiresComplementRegistration } from "@/lib/api4com/call-registration";
 import {
   matchTechnicalResultFromCatalog,
   type TechnicalResultTypeRow
@@ -46,7 +47,15 @@ export async function tryAutoRegisterApi4comCall(callId: number): Promise<boolea
   const techSlug =
     matchTechnicalResultFromCatalog(classJson.technical ?? [], call)?.slug ??
     null;
-  if (!techSlug || techSlug === "answered") return false;
+  if (
+    callRequiresComplementRegistration({
+      answered_at: call.answered_at,
+      technical_slug: techSlug,
+      duration_seconds: call.duration_seconds
+    })
+  ) {
+    return false;
+  }
 
   const resultType = classJson.commercial?.find(
     (r) => r.slug === "sem_contato" && r.require_final_registration === false

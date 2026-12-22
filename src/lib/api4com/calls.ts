@@ -143,8 +143,8 @@ export async function appendCallScriptLog(callId: number, userId: number, entry:
   await initDb();
   const sql = getSqlClient();
   return sql.begin(async (tx) => {
-    const rows = await tx<{ script_flow_log: unknown; status: string }[]>`
-      SELECT script_flow_log, status FROM api4com_calls
+    const rows = await tx<{ script_flow_log: unknown; status: string; answered_at: string | Date | null }[]>`
+      SELECT script_flow_log, status, answered_at FROM api4com_calls
       WHERE id = ${callId} AND user_id = ${userId}
       FOR UPDATE
     `;
@@ -152,6 +152,9 @@ export async function appendCallScriptLog(callId: number, userId: number, entry:
     if (!row) throw new Error("Chamada não encontrada");
     if (!["initiating", "ringing", "in_progress"].includes(row.status)) {
       throw new Error("O roteiro só pode ser atualizado enquanto a ligação estiver ativa.");
+    }
+    if (!row.answered_at && row.status !== "in_progress") {
+      throw new Error("O roteiro só pode avançar depois que a ligação for atendida.");
     }
     const prev = normalizeCallScriptLog(row.script_flow_log);
     const { enrichScriptLogEntryWithContactCreate } = await import("@/lib/script-flow-capture-contact");
@@ -172,9 +175,9 @@ export async function appendCallScriptLog(callId: number, userId: number, entry:
 }
 
 export async function replaceCallScriptLog(callId: number, userId: number, log: CallScriptLogEntry[]) {
-  const row = await get<{ status: string }>(
+  const row = await get<{ status: string; answered_at: string | null }>(
     `
-      SELECT status FROM api4com_calls
+      SELECT status, answered_at FROM api4com_calls
       WHERE id = @id AND user_id = @userId
     `,
     { callId, userId }
@@ -182,6 +185,9 @@ export async function replaceCallScriptLog(callId: number, userId: number, log: 
   if (!row) throw new Error("Chamada não encontrada");
   if (!["initiating", "ringing", "in_progress"].includes(row.status)) {
     throw new Error("O roteiro só pode ser atualizado enquanto a ligação estiver ativa.");
+  }
+  if (!row.answered_at && row.status !== "in_progress") {
+    throw new Error("O roteiro só pode avançar depois que a ligação for atendida.");
   }
   const normalized = normalizeCallScriptLog(log);
   await run(
@@ -259,6 +265,16 @@ export async function initiateApi4comCall(input: {
 
   const called = normalizeApi4comCalledNumber(input.phone);
   if (!called) throw new Error("Número de telefone inválido para discagem.");
+
+  if (input.clientId && !input.warmScreen) {
+    const { listClientPhonesWithState, isPhoneEligibleNow } = await import("@/lib/call-strategy/client-phones");
+    const { getCallStrategySettings } = await import("@/lib/call-strategy/settings");
+    const phones = await listClientPhonesWithState(input.clientId);
+    const target = phones.find((p) => p.phone_digits === called);
+    if (target && !isPhoneEligibleNow(target, await getCallStrategySettings())) {
+      throw new Error("Este número já foi ligado e só volta para discagem após o prazo da estratégia.");
+    }
+  }
 
   await expireStaleApi4comCalls({
     userId: input.userId,
@@ -445,10 +461,9 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
     await clearPendingOnSiblingCalls(callId);
   }
 
-  // Se estava em curso ou já tinha roteiro, garante answered_at (mesmo após webhook/reconcile).
-  const hadScript = normalizeCallScriptLog(row.script_flow_log).length > 0;
-  const forceAnswered =
-    row.status === "in_progress" || hadScript || Boolean(row.answered_at);
+  // Atendimento só vale se a telefonia marcou answered_at ou a chamada já estava em curso.
+  // Roteiro aberto ou ramal ainda chamando não bastam.
+  const forceAnswered = Boolean(row.answered_at) || row.status === "in_progress";
 
   if (!row.ended_at && !reconciled) {
     await run(
@@ -581,9 +596,8 @@ export async function reconcileApi4comCallFromProvider(
   const duration = typeof remote.duration === "number" ? remote.duration : Number(remote.duration) || 0;
   const startedAt = asIsoTimestamp(remote.started_at) ?? asIsoTimestamp(row.started_at) ?? undefined;
   const answeredAt =
-    duration > 0 && startedAt
-      ? startedAt
-      : asIsoTimestamp(row.answered_at) ?? undefined;
+    asIsoTimestamp(row.answered_at) ??
+    (row.status === "in_progress" ? startedAt : undefined);
 
   await processApi4comWebhook(
     {
@@ -1083,8 +1097,18 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
   }
 
   const started = parseIso(payload.startedAt) ?? asIsoTimestamp(callRow.started_at);
-  const answered = parseIso(payload.answeredAt) ?? asIsoTimestamp(callRow.answered_at);
   const ended = parseIso(payload.endedAt) ?? asIsoTimestamp(callRow.ended_at);
+  const hangupDuration = isHangup ? durationSeconds(started, ended) : null;
+  const payloadAnswered = parseIso(payload.answeredAt);
+  const storedAnswered = asIsoTimestamp(callRow.answered_at);
+  let answered = storedAnswered ?? (isAnswer ? payloadAnswered ?? new Date().toISOString() : null);
+  let clearAnswered = false;
+  if (isHangup && hangupDuration === 0) {
+    answered = null;
+    clearAnswered = true;
+  } else if (isHangup && !answered && callRow.status === "in_progress") {
+    answered = payloadAnswered ?? started ?? new Date().toISOString();
+  }
 
   let status = callRow.status;
   if (isAnswer) status = "in_progress";
@@ -1114,7 +1138,7 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
         api4com_call_id = COALESCE(@apiId, api4com_call_id),
         status = @status,
         started_at = COALESCE(@started, started_at),
-        answered_at = COALESCE(@answered, answered_at),
+        answered_at = CASE WHEN @clearAnswered THEN NULL ELSE COALESCE(@answered, answered_at) END,
         ended_at = COALESCE(@ended, ended_at),
         duration_seconds = COALESCE(@duration, duration_seconds),
         hangup_cause_code = COALESCE(@hangupCode, hangup_cause_code),
@@ -1133,6 +1157,7 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
       status,
       started,
       answered,
+      clearAnswered,
       ended,
       duration: durationSeconds(started, ended),
       hangupCode: payload.hangupCauseCode != null ? String(payload.hangupCauseCode) : null,

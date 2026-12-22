@@ -21,6 +21,8 @@ import {
   resolveEffectiveBdrRules,
   type AttendanceRuleForUi
 } from "@/lib/attendance/bdr-registration";
+import { isDiscardRegistrationSlug } from "@/lib/attendance/discard-registration";
+import { isOutdatedPhoneSlug } from "@/lib/attendance/outdated-phone";
 import { ComplementObservationsTextarea } from "@/components/complement-observations-textarea";
 import { type ApproachNextActionKey } from "@/lib/approach-next-actions";
 
@@ -113,7 +115,11 @@ export function ApproachWorkflowModal({
       ]);
       setResultTypes(
         (rt as { items: Array<ResultType & { status?: string }> }).items.filter(
-          (i) => i.id && (!i.status || i.status === "active")
+          (i) =>
+            i.id &&
+            (!i.status || i.status === "active") &&
+            !isDiscardRegistrationSlug(i.slug) &&
+            !isOutdatedPhoneSlug(i.slug)
         )
       );
       setClosureReasons((cr as { items: ClosureReason[] }).items);

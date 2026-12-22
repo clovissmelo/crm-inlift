@@ -1,6 +1,7 @@
 import { all, get } from "@/lib/db";
 import { normalizeApi4comCalledNumber } from "@/lib/api4com/phone";
 import { CONTACT_PRIMARY_ORDER_SQL } from "@/lib/contacts";
+import { ensureOutdatedPhoneSchema } from "@/lib/attendance/ensure-outdated-phone";
 
 export type DialQueueOption = {
   contact_id: number;
@@ -27,14 +28,19 @@ export async function listClientDialOptions(
   clientId: number,
   sessionRootId: number
 ): Promise<DialQueueOption[]> {
+  await ensureOutdatedPhoneSchema();
   const contacts = await all<{
     id: number;
     name: string | null;
     phone: string | null;
     whatsapp: string | null;
+    phone_outdated: boolean;
+    whatsapp_outdated: boolean;
   }>(
     `
-      SELECT id, name, phone, whatsapp
+      SELECT id, name, phone, whatsapp,
+        COALESCE(phone_outdated, false) AS phone_outdated,
+        COALESCE(whatsapp_outdated, false) AS whatsapp_outdated
       FROM contacts
       WHERE client_id = @clientId
       ORDER BY ${CONTACT_PRIMARY_ORDER_SQL}
@@ -65,8 +71,8 @@ export async function listClientDialOptions(
 
   for (const c of contacts) {
     const pairs: Array<{ phone: string; kind: "phone" | "whatsapp" }> = [];
-    if (c.phone?.trim()) pairs.push({ phone: c.phone.trim(), kind: "phone" });
-    if (c.whatsapp?.trim()) pairs.push({ phone: c.whatsapp.trim(), kind: "whatsapp" });
+    if (c.phone?.trim() && !c.phone_outdated) pairs.push({ phone: c.phone.trim(), kind: "phone" });
+    if (c.whatsapp?.trim() && !c.whatsapp_outdated) pairs.push({ phone: c.whatsapp.trim(), kind: "whatsapp" });
 
     for (const p of pairs) {
       const normalized = normalizeApi4comCalledNumber(p.phone);

@@ -4,6 +4,8 @@ import { isMobileBr, phoneDigits } from "@/lib/format";
 import type { ClientListItem } from "@/lib/types";
 import { listProspeccaoPriorityTypes } from "@/lib/call-strategy/priorities-config";
 import { resolveQueuePriorityForClient } from "@/lib/call-strategy/resolve-queue-priority";
+import { ensureRecentEndedCallsCounted } from "@/lib/call-strategy/record-attempt";
+import { ensureOutdatedPhoneSchema } from "@/lib/attendance/ensure-outdated-phone";
 
 export type ClientQueuePriorityFields = {
   queue_slug: string;
@@ -33,6 +35,13 @@ export async function enrichClientsWithQueuePriority(
   items: ClientListItem[]
 ): Promise<ClientListItemWithQueue[]> {
   if (items.length === 0) return [];
+
+  await ensureOutdatedPhoneSchema().catch(() => undefined);
+  try {
+    await ensureRecentEndedCallsCounted();
+  } catch {
+    /* a lista continua mesmo se a recuperação de tentativas falhar */
+  }
 
   const ids = items.map((i) => i.id);
   const idsPg = `{${ids.join(",")}}`;
@@ -66,8 +75,8 @@ export async function enrichClientsWithQueuePriority(
         c.id,
         EXISTS (SELECT 1 FROM approaches a WHERE a.client_id = c.id) AS has_approach,
         COALESCE(c.prospeccao_completed_dial_rounds, 0) AS completed_dial_rounds,
-        (SELECT COUNT(*)::int FROM phone_dial_attempts pda WHERE pda.client_id = c.id) AS dial_attempt_count,
-        (SELECT COUNT(*)::int FROM client_phones cph WHERE cph.client_id = c.id) AS phone_count,
+        (SELECT COUNT(*)::int FROM phone_dial_attempts pda WHERE pda.client_id = c.id AND COALESCE(pda.commercial_slug, '') <> 'descartar_registro') AS dial_attempt_count,
+        (SELECT COUNT(*)::int FROM client_phones cph WHERE cph.client_id = c.id AND cph.outdated_at IS NULL) AS phone_count,
         string_agg(DISTINCT ct.phone, ',') AS phones,
         string_agg(DISTINCT ct.whatsapp, ',') AS whatsapps,
         pending_fu.scheduled_at AS pending_return_at,

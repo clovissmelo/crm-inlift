@@ -1,7 +1,7 @@
 "use client";
 
+import { useState } from "react";
 import { Api4comCallResultForm } from "@/components/api4com-call-result-modal";
-import { Api4comWebphoneCompanionPanel } from "@/components/api4com-webphone-companion-panel";
 import { CallScriptGuidePanel, type ActiveCallForScript } from "@/components/call-script-guide-panel";
 import { CallSidePanelShell } from "@/components/call-side-panel-shell";
 import type { Product } from "@/lib/types";
@@ -40,12 +40,8 @@ export function CallSessionSidePanel({
   onScriptFlowComplete
 }: Props) {
   if (mode === "script" && activeCall) {
-    const showCompanion = !collapsed && activeCall.status !== "completed" && activeCall.status !== "failed";
     return (
       <>
-        {showCompanion ? (
-          <Api4comWebphoneCompanionPanel callRecordId={activeCall.id} callStatus={activeCall.status} />
-        ) : null}
         <CallScriptGuidePanel
           call={activeCall}
           scriptBody={scriptBody}
@@ -62,11 +58,45 @@ export function CallSessionSidePanel({
 
   if (mode === "result" && resultCallId != null) {
     return (
-      <CallSidePanelShell
-        title="COMPLEMENTO DE REGISTRO"
-        ariaLabel="Complemento de registro da ligação"
+      <ResultSidePanel
         collapsed={collapsed}
-        collapsedLabel="Complemento de registro"
+        onCollapse={onCollapse}
+        onExpand={onExpand}
+        resultCallId={resultCallId}
+        products={products}
+        onResultClose={onResultClose}
+        onResultCompleted={onResultCompleted}
+      />
+    );
+  }
+
+  return null;
+}
+
+function ResultSidePanel({
+  collapsed,
+  onCollapse,
+  onExpand,
+  resultCallId,
+  products,
+  onResultClose,
+  onResultCompleted
+}: {
+  collapsed: boolean;
+  onCollapse: () => void;
+  onExpand: () => void;
+  resultCallId: number;
+  products: Product[];
+  onResultClose: () => void;
+  onResultCompleted: () => void;
+}) {
+  const [title, setTitle] = useState("COMPLEMENTO DE REGISTRO");
+  return (
+      <CallSidePanelShell
+        title={title}
+        ariaLabel={title}
+        collapsed={collapsed}
+        collapsedLabel={title}
         onCollapse={onCollapse}
         onExpand={onExpand}
       >
@@ -77,10 +107,8 @@ export function CallSessionSidePanel({
           products={products}
           onClose={onResultClose}
           onCompleted={onResultCompleted}
+          onModalTitleChange={setTitle}
         />
       </CallSidePanelShell>
-    );
-  }
-
-  return null;
+  );
 }

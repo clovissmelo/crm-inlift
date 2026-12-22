@@ -23,8 +23,14 @@ import {
   resolveAllowedCommercialIds,
   resolveEffectiveBdrRules
 } from "@/lib/attendance/bdr-registration";
+import {
+  DISCARD_REGISTRATION_ALERT,
+  isDiscardRegistrationSlug
+} from "@/lib/attendance/discard-registration";
+import { isOutdatedPhoneSlug } from "@/lib/attendance/outdated-phone";
 import type { TechnicalResultTypeRow } from "@/lib/classifications/technical-result-match";
 import {
+  contactIdFromScriptLog,
   contactLayerFromScriptLog,
   formatCallScriptLogForNotes,
   meetingScheduleFromScriptLog,
@@ -51,6 +57,12 @@ import {
   type ContactLayerChoice
 } from "@/lib/attendance/call-contact-layer";
 import { CallRegistrationHeader } from "@/components/call-registration-header";
+import {
+  normalizeRegisteredCallContact,
+  SIMULATION_REGISTERED_CONTACTS,
+  type RegisteredCallContact
+} from "@/components/call-registered-contact-picker";
+import { contactLayerFromProfileTags } from "@/lib/script-flow-capture-contact-utils";
 import { ComplementObservationsTextarea } from "@/components/complement-observations-textarea";
 import { confirmProceedIfClientHasAgenda } from "@/lib/client-agenda-warning";
 import {
@@ -239,14 +251,19 @@ export function Api4comCallResultForm({
   const [contactOutcomeId, setContactOutcomeId] = useState("");
   const autoSettleRef = useRef<number | null>(null);
   const scriptContactPrefillKeyRef = useRef("");
+  const scriptRegisteredContactAppliedRef = useRef(false);
   const scriptPersonPrefillRef = useRef("");
   const scriptMeetingPrefillRef = useRef("");
   const [technicalSlug, setTechnicalSlug] = useState<string | null>(null);
   const [technicalLabel, setTechnicalLabel] = useState("");
   const [contactedPersonName, setContactedPersonName] = useState("");
   const [contactedPersonJobTitle, setContactedPersonJobTitle] = useState("");
+  const [contactedPersonPhone, setContactedPersonPhone] = useState("");
   const [personFieldsFromScript, setPersonFieldsFromScript] = useState(false);
   const [personFieldsEditing, setPersonFieldsEditing] = useState(false);
+  const [registeredContacts, setRegisteredContacts] = useState<RegisteredCallContact[]>([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [selectedRegisteredContactId, setSelectedRegisteredContactId] = useState<number | null>(null);
   const [simulationFeedback, setSimulationFeedback] = useState<string | null>(null);
   const [waShareText, setWaShareText] = useState<string | null>(null);
   const [meetingShareExtras, setMeetingShareExtras] = useState<{
@@ -583,8 +600,11 @@ export function Api4comCallResultForm({
     setNextTime("");
     setContactedPersonName("");
     setContactedPersonJobTitle("");
+    setContactedPersonPhone("");
     setPersonFieldsFromScript(false);
     setPersonFieldsEditing(false);
+    setRegisteredContacts([]);
+    setSelectedRegisteredContactId(null);
     setStep("result");
     setUnlinkedPhase("ask");
     setClientSearch("");
@@ -599,14 +619,13 @@ export function Api4comCallResultForm({
   useEffect(() => {
     autoSettleRef.current = null;
     scriptContactPrefillKeyRef.current = "";
+    scriptRegisteredContactAppliedRef.current = false;
     scriptPersonPrefillRef.current = "";
     scriptMeetingPrefillRef.current = "";
   }, [callId, simulation?.scriptFlowLog]);
 
   const callWasAnswered = useMemo(() => {
     if (!call) return false;
-    // Roteiro percorrido = houve atendimento; hangup às vezes chega sem answered_at/duration.
-    if (normalizeCallScriptLog(call.script_flow_log).length > 0) return true;
     return callRequiresComplementRegistration({
       answered_at: call.answered_at,
       technical_slug: technicalSlug ?? call.technical_slug,
@@ -615,6 +634,59 @@ export function Api4comCallResultForm({
   }, [call, technicalSlug]);
 
   const isUnlinkedManualCall = Boolean(callWasAnswered && call && !call.client_id && !isSimulation);
+
+  useEffect(() => {
+    if (!call?.client_id || !callWasAnswered) {
+      setRegisteredContacts([]);
+      setContactsLoading(false);
+      return;
+    }
+    if (isSimulation) {
+      setRegisteredContacts(SIMULATION_REGISTERED_CONTACTS);
+      setContactsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setContactsLoading(true);
+    void fetch(`/api/clients/${call.client_id}/contacts`, { credentials: "same-origin" })
+      .then((r) => r.json())
+      .then((data: { contacts?: Array<Record<string, unknown>> }) => {
+        if (cancelled) return;
+        const list = Array.isArray(data.contacts) ? data.contacts : [];
+        setRegisteredContacts(
+          list
+            .map((c) => normalizeRegisteredCallContact(c))
+            .filter((c): c is RegisteredCallContact => Boolean(c))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setRegisteredContacts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setContactsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [call?.client_id, callWasAnswered, isSimulation]);
+
+  useEffect(() => {
+    if (!call || contactsLoading || scriptRegisteredContactAppliedRef.current) return;
+    const contactId = contactIdFromScriptLog(normalizeCallScriptLog(call.script_flow_log));
+    if (!contactId) {
+      scriptRegisteredContactAppliedRef.current = true;
+      return;
+    }
+    const contact = registeredContacts.find((c) => c.id === contactId);
+    if (!contact) return;
+    scriptRegisteredContactAppliedRef.current = true;
+    const layer = contactLayerFromProfileTags(contact.profile_tags);
+    setSelectedRegisteredContactId(contact.id);
+    setContactLayerChoice((prev) => prev ?? layer);
+    setContactedPersonName((prev) => prev.trim() || contact.name);
+    setContactedPersonJobTitle((prev) => prev.trim() || contact.job_title?.trim() || "");
+    setContactedPersonPhone((prev) => prev.trim() || contact.phone?.trim() || contact.whatsapp?.trim() || "");
+  }, [call, contactsLoading, registeredContacts]);
 
   useEffect(() => {
     if (unlinkedPhase !== "pick_client") return;
@@ -637,7 +709,9 @@ export function Api4comCallResultForm({
   const modalTitle =
     step === "next_dial"
       ? "Ligar para outro contato?"
-      : isUnlinkedManualCall && unlinkedPhase === "ask"
+      : !callWasAnswered && call
+        ? "Resultado da ligação"
+        : isUnlinkedManualCall && unlinkedPhase === "ask"
         ? "Atendimento da ligação"
         : isUnlinkedManualCall && unlinkedPhase === "pick_client"
           ? "Vincular ao cliente"
@@ -646,20 +720,24 @@ export function Api4comCallResultForm({
             : "COMPLEMENTO DE REGISTRO";
 
   useEffect(() => {
-    if (layout === "modal") onModalTitleChange?.(modalTitle);
-  }, [layout, modalTitle, onModalTitleChange]);
+    onModalTitleChange?.(modalTitle);
+  }, [modalTitle, onModalTitleChange]);
 
   const selectedResultBase = resultTypes.find((r) => String(r.id) === resultTypeId);
-  const allowedCommercialIds = useMemo(
-    () =>
-      resolveAllowedCommercialIds(
-        attendanceRules,
-        resultTypes.map((r) => ({ id: r.id, slug: r.slug, name: r.name })),
-        null,
-        compatMap
-      ),
-    [attendanceRules, resultTypes, compatMap]
-  );
+  const allowedCommercialIds = useMemo(() => {
+    const ids = resolveAllowedCommercialIds(
+      attendanceRules,
+      resultTypes.map((r) => ({ id: r.id, slug: r.slug, name: r.name })),
+      null,
+      compatMap
+    );
+    const extra = resultTypes.filter(
+      (r) => isDiscardRegistrationSlug(r.slug) || isOutdatedPhoneSlug(r.slug)
+    );
+    if (ids == null) return ids;
+    const missing = extra.filter((r) => !ids.includes(r.id)).map((r) => r.id);
+    return missing.length ? [...ids, ...missing] : ids;
+  }, [attendanceRules, resultTypes, compatMap]);
 
   useEffect(() => {
     if (isSimulation) return;
@@ -673,26 +751,30 @@ export function Api4comCallResultForm({
         const settleRes = await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
         if (settleRes.ok) {
           const data = (await settleRes.json()) as { registered?: boolean };
-          // Só fecha sozinho se já gravou abordagem (ex.: sem contato automático).
-          // Hangup sem answered_at/duration não pode sumir com o complemento.
-          if (data.registered) {
-            onCompleted();
-            onClose();
-          }
+          // Não atendeu: mantém o status na tela até o BDR finalizar o atendimento.
+          if (data.registered) void loadContext();
         }
       } catch {
         /* mantém o complemento aberto para o BDR registrar */
       }
     })();
-  }, [active, callId, contextLoading, call, callWasAnswered, step, onClose, onCompleted, isSimulation]);
+  }, [active, callId, contextLoading, call, callWasAnswered, step, isSimulation, loadContext]);
 
   const bdrResultTypes = useMemo(() => {
+    const discard = resultTypes.find((r) => isDiscardRegistrationSlug(r.slug));
+    const outdated = resultTypes.find((r) => isOutdatedPhoneSlug(r.slug));
     const base = listAnsweredCommercialOptions(
       attendanceRules,
       resultTypes.map((r) => ({ id: r.id, slug: r.slug, name: r.name }))
     );
-    if (attendanceRules.length === 0) return resultTypes;
-    return resultTypes.filter((r) => base.some((b) => b.id === r.id));
+    const listed =
+      attendanceRules.length === 0
+        ? resultTypes
+        : resultTypes.filter((r) => base.some((b) => b.id === r.id));
+    const rest = listed.filter(
+      (r) => !isDiscardRegistrationSlug(r.slug) && !isOutdatedPhoneSlug(r.slug)
+    );
+    return [...rest, ...(outdated ? [outdated] : []), ...(discard ? [discard] : [])];
   }, [resultTypes, attendanceRules]);
 
   const selectedResult = useMemo(() => {
@@ -1364,12 +1446,51 @@ export function Api4comCallResultForm({
       };
     }
 
+    let approachContactId =
+      selectedRegisteredContactId && selectedRegisteredContactId > 0
+        ? selectedRegisteredContactId
+        : call.contact_id;
+
+    if (
+      registrationStatus === "final" &&
+      contactLayerChoice &&
+      contactLayerChoice !== "ninguem" &&
+      !(selectedRegisteredContactId && selectedRegisteredContactId > 0) &&
+      contactedPersonName.trim()
+    ) {
+      const created = await fetch(`/api/clients/${call.client_id}/contacts`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: contactedPersonName.trim(),
+          job_title: contactedPersonJobTitle.trim() || null,
+          phone: contactedPersonPhone.trim() || call.phone_dialed || null,
+          verification_status: "unverified",
+          origin: "Complemento de registro",
+          profile_tags: contactLayerChoice === "decisor" ? ["PERFIL DECISOR"] : []
+        })
+      });
+      const createdData = (await created.json().catch(() => ({}))) as { id?: number; error?: string };
+      if (!created.ok || !createdData.id) {
+        setError(createdData.error ?? "Não foi possível cadastrar o contato.");
+        setLoading(false);
+        return;
+      }
+      approachContactId = createdData.id;
+      setSelectedRegisteredContactId(createdData.id);
+    }
+
+    if (next_action.type === "schedule_return" || next_action.type === "schedule_meeting") {
+      next_action.contact_id = approachContactId;
+    }
+
     const res = await fetch("/api/approaches", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_id: call.client_id,
-        contact_id: call.contact_id,
+        contact_id: approachContactId,
         product_id: resolvedProductId,
         channel: "call",
         occurred_at: call.ended_at ?? call.started_at,
@@ -1429,9 +1550,115 @@ export function Api4comCallResultForm({
     onCompleted();
   }
 
+  async function discardRegistration(discardTypeId: number) {
+    if (!call?.client_id) {
+      setError("Esta ligação não está vinculada a um cliente no CRM.");
+      return;
+    }
+    if (isSimulation) {
+      onCompleted();
+      onClose();
+      return;
+    }
+
+    const nenhum = contactTypes.find((c) => c.slug === "nenhum_contato");
+    const outcomeId = contactOutcomeId || (nenhum ? String(nenhum.id) : "");
+    if (!outcomeId) {
+      setError("Não foi possível guardar o descarte no histórico.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    const resolvedProductId = effectiveProductId ?? call.product_id;
+    const notesText = [buildSessionNotes(), "Registro descartado. Ligação não contabilizada na estratégia."]
+      .filter(Boolean)
+      .join("\n\n");
+
+    try {
+      const res = await fetch("/api/approaches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_id: call.client_id,
+          contact_id: null,
+          product_id: resolvedProductId,
+          channel: "call",
+          occurred_at: call.ended_at ?? call.started_at,
+          result_type_id: discardTypeId,
+          contact_outcome_type_id: Number(outcomeId),
+          api4com_call_row_id: call.id,
+          contacted_person_name: contactedPersonName.trim() || null,
+          contacted_person_job_title: contactedPersonJobTitle.trim() || null,
+          contacted_person_notes: null,
+          registration_status: "final",
+          notes: notesText,
+          external_call_id: call.api4com_call_id,
+          spoke_with_decision_maker: null,
+          next_action: { type: "none" }
+        })
+      });
+      const data = (await res.json().catch(() => ({}))) as { id?: number; error?: string };
+      if (!res.ok || !data.id) {
+        setError(data.error ?? "Não foi possível descartar o registro.");
+        return;
+      }
+
+      await fetch(`/api/api4com/calls/${call.id}/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approach_id: data.id })
+      });
+
+      onClose();
+      onCompleted();
+    } catch {
+      setError("Não foi possível descartar o registro.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     await saveRegistration("final");
+  }
+
+  async function finalizeUnansweredCall() {
+    if (isSimulation) {
+      onCompleted();
+      onClose();
+      return;
+    }
+    if (!callId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const settleRes = await fetch(`/api/api4com/calls/${callId}/auto-settle`, { method: "POST" });
+      const data = (await settleRes.json().catch(() => ({}))) as {
+        registered?: boolean;
+        requires_complement?: boolean;
+        error?: string;
+      };
+      if (!settleRes.ok) {
+        setError(data.error ?? "Não foi possível finalizar o atendimento.");
+        return;
+      }
+      if (data.requires_complement) {
+        await loadContext();
+        return;
+      }
+      if (!data.registered) {
+        setError("A ligação ainda não pôde ser registrada. Tente finalizar de novo.");
+        return;
+      }
+      onCompleted();
+      onClose();
+    } catch {
+      setError("Não foi possível finalizar o atendimento.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const duration =
@@ -1527,8 +1754,8 @@ export function Api4comCallResultForm({
               </>
             ) : (
               <>
-                A ligação foi feita, mas <strong>não houve atendimento</strong>. O CRM registra o resultado técnico e a
-                tentativa sem contato — <strong>sem</strong> complemento comercial manual.
+                A ligação foi feita, mas <strong>não houve atendimento</strong>. Confira o status e finalize o atendimento. O
+                CRM registra a tentativa sem contato — <strong>sem</strong> complemento comercial.
               </>
             )}
           </p>
@@ -1565,8 +1792,13 @@ export function Api4comCallResultForm({
                 Simular encerramento automático
               </button>
             ) : null}
-            <button type="button" className="btn" onClick={onClose}>
-              Fechar
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={loading}
+              onClick={() => void finalizeUnansweredCall()}
+            >
+              {loading ? "Finalizando…" : "Finalizar atendimento"}
             </button>
           </div>
         </div>
@@ -1725,10 +1957,42 @@ export function Api4comCallResultForm({
             })}
             allowedCommercialIds={allowedCommercialIds}
             commercialId={resultTypeId}
+            registeredContacts={registeredContacts}
+            contactsLoading={contactsLoading}
+            selectedRegisteredContactId={selectedRegisteredContactId}
+            onPickRegisteredContact={(contact) => {
+              const layer = contactLayerFromProfileTags(contact.profile_tags);
+              scriptRegisteredContactAppliedRef.current = true;
+              setSelectedRegisteredContactId(contact.id);
+              setContactLayerChoice(layer);
+              setContactedPersonName(contact.name);
+              setContactedPersonJobTitle(contact.job_title?.trim() ?? "");
+              setContactedPersonPhone(contact.phone?.trim() || contact.whatsapp?.trim() || "");
+              setPersonFieldsFromScript(false);
+              setPersonFieldsEditing(false);
+              setFieldErrors((e) => ({ ...e, contact: false, personName: false }));
+            }}
+            onStartNewRegisteredContact={() => {
+              scriptRegisteredContactAppliedRef.current = true;
+              setSelectedRegisteredContactId(null);
+              setContactLayerChoice(null);
+              setContactedPersonName("");
+              setContactedPersonJobTitle("");
+              setContactedPersonPhone(call?.phone_dialed ?? "");
+              setPersonFieldsFromScript(false);
+              setPersonFieldsEditing(true);
+            }}
             onCommercialChange={(id) => {
-              setResultTypeId(id);
-              setFieldErrors((e) => ({ ...e, commercial: false, nextSchedule: false }));
               const row = resultTypes.find((r) => String(r.id) === id);
+              if (row && isDiscardRegistrationSlug(row.slug)) {
+                const confirmed = window.confirm(DISCARD_REGISTRATION_ALERT);
+                if (!confirmed) return;
+                void discardRegistration(row.id);
+                return;
+              }
+              setResultTypeId(id);
+              setSelectedRegisteredContactId(null);
+              setFieldErrors((e) => ({ ...e, commercial: false, nextSchedule: false }));
               if (row) {
                 const effective = resolveEffectiveBdrRules(row, attendanceRules);
                 setNextType(
@@ -1745,6 +2009,9 @@ export function Api4comCallResultForm({
                 setContactLayerChoice(null);
                 setContactOutcomeId("");
                 setContactLayerLocked(false);
+                setContactedPersonName("");
+                setContactedPersonJobTitle("");
+                setContactedPersonPhone("");
               }
             }}
             commercialLocked={resultLockedByIntegration}
@@ -1759,6 +2026,8 @@ export function Api4comCallResultForm({
               setPersonFieldsFromScript(false);
               setContactedPersonJobTitle(v);
             }}
+            contactedPersonPhone={contactedPersonPhone}
+            onContactedPersonPhoneChange={setContactedPersonPhone}
             personFieldsCompact={personFieldsFromScript && !personFieldsEditing}
             onEditPersonFields={() => setPersonFieldsEditing(true)}
             invalidFields={fieldErrors}

@@ -1,7 +1,13 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { CallContactLayerField } from "@/components/call-contact-layer-field";
+import {
+  CallRegisteredContactPicker,
+  type RegisteredCallContact
+} from "@/components/call-registered-contact-picker";
+import { contactLayerFromProfileTags } from "@/lib/script-flow-capture-contact-utils";
 import {
   matchTechnicalResultFromCatalog,
   suggestedCommercialSlugForContact,
@@ -10,6 +16,8 @@ import {
   type TechnicalResultTypeRow
 } from "@/lib/classifications/technical-result-match";
 import { callTelephonyResultLabel } from "@/lib/api4com/call-registration";
+import { DISCARD_REGISTRATION_SLUG } from "@/lib/attendance/discard-registration";
+import { OUTDATED_PHONE_SLUG } from "@/lib/attendance/outdated-phone";
 import type { ContactLayerChoice } from "@/lib/attendance/call-contact-layer";
 import { resolveContactLayerOptions } from "@/lib/attendance/call-contact-layer";
 
@@ -98,10 +106,17 @@ export function CallThreeLayerRegistrationFields({
   onContactedPersonNameChange,
   contactedPersonJobTitle,
   onContactedPersonJobTitleChange,
+  contactedPersonPhone,
+  onContactedPersonPhoneChange,
   personFieldsCompact,
   onEditPersonFields,
   invalidFields,
-  disabled
+  disabled,
+  registeredContacts,
+  contactsLoading,
+  selectedRegisteredContactId,
+  onPickRegisteredContact,
+  onStartNewRegisteredContact
 }: {
   callAnswered: boolean;
   technicalSlug?: string | null;
@@ -121,6 +136,8 @@ export function CallThreeLayerRegistrationFields({
   onContactedPersonNameChange: (v: string) => void;
   contactedPersonJobTitle: string;
   onContactedPersonJobTitleChange: (v: string) => void;
+  contactedPersonPhone?: string;
+  onContactedPersonPhoneChange?: (v: string) => void;
   /** Nome/cargo já vieram do roteiro — mostra resumo com lápis em vez dos campos. */
   personFieldsCompact?: boolean;
   onEditPersonFields?: () => void;
@@ -128,11 +145,26 @@ export function CallThreeLayerRegistrationFields({
     Record<"commercial" | "contact" | "personName" | "personJob", boolean>
   >;
   disabled?: boolean;
+  /** Contatos do cliente — mesmo seletor do roteiro. */
+  registeredContacts?: RegisteredCallContact[];
+  contactsLoading?: boolean;
+  selectedRegisteredContactId?: number | null;
+  onPickRegisteredContact?: (contact: RegisteredCallContact) => void;
+  onStartNewRegisteredContact?: () => void;
 }) {
-  const filteredCommercial =
+  const [contactPickMode, setContactPickMode] = useState<"pick" | "new">("pick");
+  const useContactPicker = Boolean(onPickRegisteredContact);
+  const filteredCommercial = (
     allowedCommercialIds && allowedCommercialIds.length > 0
       ? commercialTypes.filter((c) => allowedCommercialIds.includes(c.id))
-      : commercialTypes;
+      : commercialTypes
+  )
+    .slice()
+    .sort((a, b) => {
+      const rank = (slug: string) =>
+        slug === DISCARD_REGISTRATION_SLUG ? 2 : slug === OUTDATED_PHONE_SLUG ? 1 : 0;
+      return rank(a.slug) - rank(b.slug);
+    });
 
   const selectedCommercial = commercialTypes.find((c) => String(c.id) === commercialId);
   const nenhumType = contactTypes.find((c) => c.slug === "nenhum_contato");
@@ -144,8 +176,24 @@ export function CallThreeLayerRegistrationFields({
     compatMap
   });
 
+  useEffect(() => {
+    setContactPickMode("pick");
+  }, [commercialId]);
+
+  const registeringNewContact =
+    useContactPicker && Boolean(commercialId) && !contactLayerLocked && contactPickMode === "new";
+
+  const showContactPicker =
+    useContactPicker &&
+    Boolean(commercialId) &&
+    !contactLayerLocked &&
+    contactPickMode === "pick" &&
+    contactLayerChoice !== "ninguem";
+
   const showPersonFields =
-    contactLayerChoice === "outra" || contactLayerChoice === "decisor";
+    !registeringNewContact &&
+    (contactLayerChoice === "outra" || contactLayerChoice === "decisor") &&
+    (!useContactPicker || Boolean(contactLayerLocked));
 
   const telephonyDetail =
     callTelephonyResultLabel(technicalSlug, technicalLabel) ||
@@ -193,7 +241,37 @@ export function CallThreeLayerRegistrationFields({
         ) : null}
       </div>
 
-      {commercialId ? (
+      {commercialId && showContactPicker ? (
+        <>
+          {layerOptions.includes("ninguem") ? (
+            <CallContactLayerField
+              options={["ninguem"]}
+              value={contactLayerChoice}
+              onChange={onContactLayerChoiceChange}
+              disabled={disabled}
+              invalid={false}
+            />
+          ) : null}
+          <CallRegisteredContactPicker
+            contacts={registeredContacts ?? []}
+            loading={contactsLoading}
+            selectedId={selectedRegisteredContactId}
+            disabled={disabled}
+            invalid={invalidFields?.contact}
+            onPick={(contact) => {
+              setContactPickMode("pick");
+              onPickRegisteredContact?.(contact);
+              onContactLayerChoiceChange(contactLayerFromProfileTags(contact.profile_tags));
+            }}
+            onNewContact={() => {
+              setContactPickMode("new");
+              onStartNewRegisteredContact?.();
+            }}
+          />
+        </>
+      ) : null}
+
+      {commercialId && !showContactPicker && !registeringNewContact ? (
         <CallContactLayerField
           options={layerOptions}
           value={contactLayerChoice}
@@ -210,6 +288,89 @@ export function CallThreeLayerRegistrationFields({
                 : undefined
           }
         />
+      ) : null}
+
+      {registeringNewContact ? (
+        <>
+          <button
+            type="button"
+            className="btn"
+            disabled={disabled}
+            onClick={() => setContactPickMode("pick")}
+          >
+            Voltar para contatos cadastrados
+          </button>
+          <div className={invalidFields?.personName ? "field field--invalid" : "field"}>
+            <div className="call-reg-person-row">
+              <div className="call-reg-person-row-col">
+                <label className="label">Nome *</label>
+                <input
+                  className="input"
+                  value={contactedPersonName}
+                  onChange={(e) => onContactedPersonNameChange(e.target.value)}
+                  disabled={disabled}
+                  required
+                />
+              </div>
+              <div className="call-reg-person-row-col">
+                <label className="label">Função / cargo</label>
+                <input
+                  className="input"
+                  value={contactedPersonJobTitle}
+                  onChange={(e) => onContactedPersonJobTitleChange(e.target.value)}
+                  disabled={disabled}
+                />
+              </div>
+            </div>
+            {onContactedPersonPhoneChange ? (
+              <div style={{ marginTop: 10 }}>
+                <label className="label">Telefone</label>
+                <input
+                  className="input"
+                  type="tel"
+                  value={contactedPersonPhone ?? ""}
+                  onChange={(e) => onContactedPersonPhoneChange(e.target.value)}
+                  disabled={disabled}
+                />
+              </div>
+            ) : null}
+            {invalidFields?.personName ? (
+              <p className="call-reg-invalid-hint">Informe o nome para o histórico.</p>
+            ) : null}
+          </div>
+          <div className={invalidFields?.contact ? "field field--invalid" : "field"}>
+            <p className="call-reg-contact-picker-lead">Este contato é o decisor?</p>
+            <div className="call-reg-contact-picker-list">
+              <button
+                type="button"
+                className={
+                  contactLayerChoice === "decisor"
+                    ? "btn btn-primary call-reg-contact-choice is-active"
+                    : "btn btn-primary call-reg-contact-choice"
+                }
+                disabled={disabled}
+                onClick={() => onContactLayerChoiceChange("decisor")}
+              >
+                Sim, é o decisor
+              </button>
+              <button
+                type="button"
+                className={
+                  contactLayerChoice === "outra"
+                    ? "btn btn-primary call-reg-contact-choice is-active"
+                    : "btn btn-primary call-reg-contact-choice"
+                }
+                disabled={disabled}
+                onClick={() => onContactLayerChoiceChange("outra")}
+              >
+                Não, é outra pessoa
+              </button>
+            </div>
+            {invalidFields?.contact ? (
+              <p className="call-reg-invalid-hint">Selecione o contato na ligação.</p>
+            ) : null}
+          </div>
+        </>
       ) : null}
 
       {showPersonFields ? (

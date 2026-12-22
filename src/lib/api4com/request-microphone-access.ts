@@ -17,7 +17,7 @@ export async function requestMicrophoneAccess(): Promise<MicrophoneAccessResult>
       return {
         ok: false,
         message:
-          "Permissão de microfone negada. Autorize o microfone para este site e clique em Conectar ramal novamente."
+          "Permissão de microfone negada. Autorize o microfone para este site e clique em Conectar novamente."
       };
     }
     if (name === "NotFoundError" || name === "DevicesNotFoundError") {

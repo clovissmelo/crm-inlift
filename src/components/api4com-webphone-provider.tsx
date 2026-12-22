@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode
 } from "react";
+import { Api4comManualDialerPanel } from "@/components/api4com-manual-dialer-panel";
 import { Api4comWebphoneDock } from "@/components/api4com-webphone-dock";
 import { getLibwebphoneInstanceId, loadLibwebphoneScript } from "@/lib/api4com/load-libwebphone";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
@@ -58,6 +59,9 @@ export type WebphoneContextValue = {
   panelOpen: boolean;
   openPanel: () => void;
   closePanel: () => void;
+  dialerOpen: boolean;
+  openDialer: () => void;
+  closeDialer: () => void;
   ensureRegistered: (opts?: EnsureOptions) => Promise<boolean>;
   /** Registro SIP + refresh antes de POST /calls (API4COM exige ramal “online” no servidor). */
   prepareForApiDial: (opts?: EnsureOptions) => Promise<boolean>;
@@ -102,6 +106,7 @@ export function Api4comWebphoneProvider({
   const [status, setStatus] = useState<WebphoneRegistrationState>("idle");
   const [statusDetail, setStatusDetail] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [dialerOpen, setDialerOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [registeredUserId, setRegisteredUserId] = useState<number | null>(null);
   const [registeredExtension, setRegisteredExtension] = useState<string | null>(null);
@@ -462,6 +467,7 @@ export function Api4comWebphoneProvider({
     terminateAllLibwebphoneCalls(webphoneRef.current);
     teardownWebphone();
     setPanelOpen(false);
+    setDialerOpen(false);
     setStatus("idle");
     setDetail("Ramal desconectado.");
     notifyRegistered(false);
@@ -535,8 +541,16 @@ export function Api4comWebphoneProvider({
     sendDtmfOnEstablishedCall(webphoneRef.current, digit);
   }, []);
 
-  const openPanel = useCallback(() => setPanelOpen(true), []);
+  const openPanel = useCallback(() => {
+    setDialerOpen(false);
+    setPanelOpen(true);
+  }, []);
   const closePanel = useCallback(() => setPanelOpen(false), []);
+  const openDialer = useCallback(() => {
+    setPanelOpen(false);
+    setDialerOpen(true);
+  }, []);
+  const closeDialer = useCallback(() => setDialerOpen(false), []);
 
   useEffect(() => {
     if (status !== "registered") return;
@@ -601,6 +615,9 @@ export function Api4comWebphoneProvider({
     panelOpen,
     openPanel,
     closePanel,
+    dialerOpen,
+    openDialer,
+    closeDialer,
     ensureRegistered,
     prepareForApiDial,
     hasActiveSipCall,
@@ -631,21 +648,25 @@ export function Api4comWebphoneProvider({
         status={status}
         statusDetail={statusDetail}
         extension={registeredExtension}
-        targetUserName={targetUserName}
+        targetUserName={targetUserName ?? (registeredUserId == null || registeredUserId === user.id ? user.name : null)}
         connecting={connecting}
         sessionUserId={user.id}
         isAdmin={isAdmin}
         hasOwnExtension={hasOwnExtension}
         registeredUserId={registeredUserId}
-        onPrepareForDial={(uid) => prepareForApiDial({ userId: uid, openPanel: false })}
-        onConnect={(uid) => void connectForUser(uid)}
+        onConnect={(uid) => {
+          void connectForUser(uid).then((ok) => {
+            if (ok) setPanelOpen(false);
+          });
+        }}
         hasActiveSipCall={hasActiveSipCall}
-        onHangUp={(callRecordId) => hangUpSipAndApiCall(callRecordId)}
-        onRecoverFromDialFailure={(callRecordId) => hangUpSipAndApiCall(callRecordId)}
-        beginDialAssist={beginDialAssist}
-        endDialAssist={endDialAssist}
-        isMicMuted={isMicMuted}
-        onToggleMicMuted={toggleMicrophoneMuted}
+      />
+      <Api4comManualDialerPanel
+        open={dialerOpen}
+        onClose={closeDialer}
+        sessionUserId={user.id}
+        isAdmin={isAdmin}
+        hasOwnExtension={hasOwnExtension}
       />
     </WebphoneContext.Provider>
   );

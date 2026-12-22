@@ -1,4 +1,3 @@
-import { normalizeCallScriptLog } from "@/lib/call-script-log";
 import { resolveTechnicalResultForCall } from "@/lib/classifications/technical-result";
 import { get, nowIso, run } from "@/lib/db";
 
@@ -11,7 +10,6 @@ type CallSignals = {
   started_at: string | null;
   ended_at: string | null;
   approach_id: number | null;
-  script_flow_log: unknown;
 };
 
 /** Persiste resultado técnico normalizado + códigos originais do provedor. Não altera classificação BDR. */
@@ -19,7 +17,7 @@ export async function persistCallTechnicalResult(callId: number) {
   const row = await get<CallSignals & { metadata_json: string | null }>(
     `
       SELECT id, hangup_cause_code, hangup_cause_label, duration_seconds, answered_at, started_at, ended_at,
-        approach_id, metadata_json, script_flow_log
+        approach_id, metadata_json
       FROM api4com_calls WHERE id = @id
     `,
     { id: callId }
@@ -34,23 +32,20 @@ export async function persistCallTechnicalResult(callId: number) {
     isWarmScreen = false;
   }
 
-  const hadScript = normalizeCallScriptLog(row.script_flow_log).length > 0;
-  const repairedNow = nowIso();
-  if (hadScript && !row.answered_at) {
+  const zeroDuration = row.ended_at != null && Number(row.duration_seconds) === 0;
+  if (zeroDuration && row.answered_at) {
     await run(
       `
         UPDATE api4com_calls SET
-          answered_at = COALESCE(answered_at, started_at, @now),
+          answered_at = NULL,
           updated_at = @now
-        WHERE id = @id AND answered_at IS NULL
+        WHERE id = @id
       `,
-      { id: callId, now: repairedNow }
+      { id: callId, now: nowIso() }
     );
   }
 
-  const answeredAt =
-    row.answered_at ||
-    (hadScript ? row.started_at || repairedNow : null);
+  const answeredAt = zeroDuration ? null : row.answered_at;
 
   const matched = await resolveTechnicalResultForCall({
     hangup_cause_code: row.hangup_cause_code,
@@ -94,9 +89,22 @@ export async function persistCallTechnicalResult(callId: number) {
     );
   }
 
-  if (!isWarmScreen && row.ended_at && !row.approach_id && matched && !matched.answered) {
+  if (!isWarmScreen && row.ended_at && !row.approach_id && (zeroDuration || (matched && !matched.answered))) {
     const { tryServerAutoRegisterNoContact } = await import("@/lib/attendance/auto-register-no-contact");
     await tryServerAutoRegisterNoContact(callId);
+  }
+
+  const ended = await get<{ ended_at: string | null }>(
+    "SELECT ended_at FROM api4com_calls WHERE id = @id",
+    { id: callId }
+  );
+  if (!isWarmScreen && ended?.ended_at) {
+    try {
+      const { recordDialAttemptFromEndedCall } = await import("@/lib/call-strategy/record-attempt");
+      await recordDialAttemptFromEndedCall(callId);
+    } catch {
+      /* a estratégia não pode impedir o encerramento da ligação */
+    }
   }
 
   return matched;
