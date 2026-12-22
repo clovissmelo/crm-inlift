@@ -72,6 +72,12 @@ export function ProspeccaoListView({
   }, [load]);
 
   useEffect(() => {
+    const refresh = () => void load();
+    window.addEventListener("crm-prospeccao-refresh", refresh);
+    return () => window.removeEventListener("crm-prospeccao-refresh", refresh);
+  }, [load]);
+
+  useEffect(() => {
     setOffset(0);
   }, [filters]);
 

@@ -18,6 +18,7 @@ import {
   ensureRecentEndedCallsCounted,
   refreshUnansweredPhoneCooldowns
 } from "@/lib/call-strategy/record-attempt";
+import { syncClientPhonesFromContacts } from "@/lib/call-strategy/client-phones";
 
 type RawRow = {
   id: number;
@@ -92,26 +93,28 @@ function buildFilters(filters: ClientFilters, todayStart: string, todayEnd: stri
         SELECT 1 FROM follow_ups fu2
         WHERE fu2.client_id = clients.id AND fu2.status = 'pending' AND fu2.scheduled_at <= @nowIso
       )
-    )`,
-    `(
-      EXISTS (
-        SELECT 1 FROM follow_ups fu
-        WHERE fu.client_id = clients.id AND fu.status = 'pending' AND fu.scheduled_at <= @nowIso
-      )
-      OR NOT EXISTS (
-        SELECT 1 FROM client_phones cp WHERE cp.client_id = clients.id
-      )
-      OR EXISTS (
-        SELECT 1
-        FROM client_phones cp
-        LEFT JOIN client_phone_dial_state st ON st.client_phone_id = cp.id
-        WHERE cp.client_id = clients.id
-          AND cp.outdated_at IS NULL
-          AND COALESCE(st.status, 'available') <> 'exhausted'
-          AND (st.next_eligible_at IS NULL OR st.next_eligible_at <= @nowIso)
-      )
     )`
   ];
+  if (filters.phone_availability === "none") {
+    where.push(`NOT EXISTS (
+      SELECT 1 FROM contacts ct
+      WHERE ct.client_id = clients.id
+        AND (
+          (NULLIF(trim(ct.phone), '') IS NOT NULL AND COALESCE(ct.phone_outdated, false) = false)
+          OR (NULLIF(trim(ct.whatsapp), '') IS NOT NULL AND COALESCE(ct.whatsapp_outdated, false) = false)
+        )
+    )`);
+  } else {
+    where.push(`EXISTS (
+      SELECT 1
+      FROM client_phones cp
+      LEFT JOIN client_phone_dial_state st ON st.client_phone_id = cp.id
+      WHERE cp.client_id = clients.id
+        AND cp.outdated_at IS NULL
+        AND COALESCE(st.status, 'available') <> 'exhausted'
+        AND (st.next_eligible_at IS NULL OR st.next_eligible_at <= @nowIso)
+    )`);
+  }
   const params: Record<string, string | number> = { todayStart, todayEnd, nowIso };
   if (filters.city) {
     where.push("lower(clients.city) = lower(@city)");
@@ -203,9 +206,42 @@ export type ProspeccaoPriorityCountRow = {
   count: number;
 };
 
+async function syncQueueClientsMissingPhones(): Promise<void> {
+  const missing = await all<{ id: number }>(
+    `
+      SELECT clients.id
+      FROM clients
+      WHERE (
+          clients.in_prospeccao_queue = true
+          OR EXISTS (
+            SELECT 1 FROM client_product_prospeccao cpp
+            WHERE cpp.client_id = clients.id AND cpp.in_prospeccao_queue = true
+          )
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM client_phones cp WHERE cp.client_id = clients.id
+        )
+        AND EXISTS (
+          SELECT 1 FROM contacts ct
+          WHERE ct.client_id = clients.id
+            AND (
+              NULLIF(trim(ct.phone), '') IS NOT NULL
+              OR NULLIF(trim(ct.whatsapp), '') IS NOT NULL
+            )
+        )
+      ORDER BY clients.id
+      LIMIT 200
+    `
+  );
+  for (const row of missing) {
+    await syncClientPhonesFromContacts(row.id);
+  }
+}
+
 async function loadEnrichedProspeccaoRows(filters: ClientFilters): Promise<EnrichedRow[]> {
   await ensureOutdatedPhoneSchema().catch(() => undefined);
   try {
+    await syncQueueClientsMissingPhones();
     await ensureRecentEndedCallsCounted();
     await refreshUnansweredPhoneCooldowns();
   } catch {

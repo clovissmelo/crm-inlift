@@ -193,6 +193,7 @@ export function ClientContactShortcuts({
 
   function resolvedDialAsUserId(): number | null {
     if (!api4com) return null;
+    if (webphone?.isRegistered && webphone.registeredUserId) return webphone.registeredUserId;
     if (api4com.hasOwnExtension) return api4com.userId;
     return dialAsUserId;
   }
@@ -318,6 +319,7 @@ export function ClientContactShortcuts({
             ? `Nenhum número disponível agora. O próximo volta em ${formatDialPickerCallTime(nextAt)}.`
             : "Nenhum telefone disponível para este lead."
         );
+        window.dispatchEvent(new Event("crm-prospeccao-refresh"));
       }
     } catch {
       const fallback = sortContactDialOptions(options);
@@ -380,6 +382,10 @@ export function ClientContactShortcuts({
     const runDial = (asUserId: number) => {
       void proceedToPhonePicker(asUserId, engagementProductId);
     };
+    if (webphone?.isRegistered && webphone.registeredUserId) {
+      runDial(webphone.registeredUserId);
+      return;
+    }
     if (api4com.hasOwnExtension) {
       runDial(api4com.userId);
       return;
