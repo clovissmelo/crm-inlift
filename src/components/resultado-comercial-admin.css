@@ -148,7 +148,7 @@
 .abordagem-script-test-split {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 520;
   display: grid;
   grid-template-columns: minmax(420px, 1fr) minmax(340px, 1fr);
   background: var(--bg, #0d1117);

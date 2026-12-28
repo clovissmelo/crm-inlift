@@ -16,11 +16,11 @@ export default async function TrocarSenhaPage() {
   }
 
   return (
-    <main className="login-page">
-      <section className="login-page__auth" style={{ gridColumn: "1 / -1", justifyContent: "center" }}>
+    <main className="login-page login-page--solo">
+      <section className="login-page__auth">
         <div className="login-page__auth-stack">
           <div style={{ marginBottom: "1.25rem", textAlign: "center" }}>
-            <Image src="/inlift-logo.png" alt="INLIFT" width={168} height={38} priority className="login-page__brand-mark" />
+            <Image src="/inlift-logo.png" alt="INLIFT CRM" width={240} height={36} priority className="login-page__brand-mark" />
           </div>
           <div className="login-card">
             <ForcePasswordChangeForm variant="crm" userEmail={user.email} />

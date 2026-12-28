@@ -29,6 +29,7 @@ export type KanbanCard = {
   estimated_value_tbd: boolean;
   expected_close_date: string | null;
   next_action_at: string | null;
+  meeting_starts_at: string | null;
   pipeline_stage_id: number;
   outcome: OpportunityOutcome;
   row_version: number;
@@ -432,6 +433,15 @@ export async function getKanbanData(filters: KanbanFilters) {
           SELECT MIN(m.starts_at) FROM meetings m
           WHERE m.opportunity_id = o.id AND m.status NOT IN ('cancelled') AND m.starts_at >= now()
         ) AS next_action_at,
+        (
+          SELECT m.starts_at FROM meetings m
+          WHERE m.client_id = o.client_id
+            AND m.status IN ('scheduled', 'confirmed', 'rescheduled')
+            AND m.starts_at >= now()
+            AND (m.opportunity_id = o.id OR m.product_id = o.product_id OR m.opportunity_id IS NULL)
+          ORDER BY m.starts_at ASC
+          LIMIT 1
+        ) AS meeting_starts_at,
         o.pipeline_stage_id, o.outcome, o.row_version
       FROM opportunities o
       JOIN clients c ON c.id = o.client_id

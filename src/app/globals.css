@@ -4542,10 +4542,10 @@ table.data-table tbody tr.is-selected {
 }
 
 .kanban-column {
-  width: 232px;
-  min-width: 232px;
-  max-width: 232px;
-  flex: 0 0 232px;
+  width: 268px;
+  min-width: 268px;
+  max-width: 268px;
+  flex: 0 0 268px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -4639,24 +4639,48 @@ table.data-table tbody tr.is-selected {
 .kanban-card {
   background: #1a1a1a;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px;
+  border-radius: 8px;
+  padding: 14px 14px 12px;
   cursor: grab;
 }
 
 .kanban-card-title {
   font-weight: 600;
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+  font-size: 1rem;
 }
 
 .kanban-card-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 10px;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   color: var(--muted);
-  margin-top: 4px;
+  margin-top: 6px;
+}
+
+.client-scheduled-meeting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #161616;
+}
+
+.client-scheduled-meeting p {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.client-scheduled-meeting-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .kanban-card-stage-picker {

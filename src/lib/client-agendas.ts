@@ -5,19 +5,21 @@ export type ClientAgendaItem = {
   id: number;
   label: string;
   scheduled_at: string;
+  product_name?: string | null;
 };
 
 export async function listUpcomingClientAgendas(clientId: number): Promise<ClientAgendaItem[]> {
   const now = nowIso();
 
-  const meetings = await all<{ id: number; title: string; starts_at: string }>(
+  const meetings = await all<{ id: number; title: string; starts_at: string; product_name: string | null }>(
     `
-      SELECT id, title, starts_at
-      FROM meetings
-      WHERE client_id = @clientId
-        AND status IN ('scheduled', 'confirmed', 'rescheduled')
-        AND starts_at >= @now
-      ORDER BY starts_at ASC
+      SELECT m.id, m.title, m.starts_at, p.name AS product_name
+      FROM meetings m
+      LEFT JOIN products p ON p.id = m.product_id
+      WHERE m.client_id = @clientId
+        AND m.status IN ('scheduled', 'confirmed', 'rescheduled')
+        AND m.starts_at >= @now
+      ORDER BY m.starts_at ASC
       LIMIT 20
     `,
     { clientId, now }
@@ -41,7 +43,8 @@ export async function listUpcomingClientAgendas(clientId: number): Promise<Clien
       kind: "meeting" as const,
       id: m.id,
       label: m.title,
-      scheduled_at: m.starts_at
+      scheduled_at: m.starts_at,
+      product_name: m.product_name
     })),
     ...returns.map((r) => ({
       kind: "return" as const,
