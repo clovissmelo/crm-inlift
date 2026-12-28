@@ -277,6 +277,7 @@ export function ResultadoComercialSimulatorPanel({
         collapsedLabel="Registro pendente"
         onCollapse={() => setCollapsed(true)}
         onExpand={() => setCollapsed(false)}
+        onClose={onClose}
         footer={
           <div className="resultado-simulator-setup-actions">
             <button type="button" className="btn" onClick={() => setPhase("script")}>
@@ -320,6 +321,7 @@ export function ResultadoComercialSimulatorPanel({
         collapsedLabel="Simulador"
         onCollapse={() => setCollapsed(true)}
         onExpand={() => setCollapsed(false)}
+        onClose={onClose}
         footer={
           <div className="resultado-simulator-setup-actions">
             <button type="button" className="btn" onClick={onClose}>
@@ -414,6 +416,7 @@ export function ResultadoComercialSimulatorPanel({
         collapsedLabel="Simulador"
         onCollapse={() => setCollapsed(true)}
         onExpand={() => setCollapsed(false)}
+        onClose={onClose}
         headerActions={
           <button type="button" className="btn btn-sm" onClick={() => setPhase("setup")}>
             Ajustar cenário
@@ -444,6 +447,7 @@ export function ResultadoComercialSimulatorPanel({
       collapsedLabel="Simulador"
       onCollapse={() => setCollapsed(true)}
       onExpand={() => setCollapsed(false)}
+      onClose={onClose}
       footer={
         <div className="resultado-simulator-setup-actions">
           <button type="button" className="btn" onClick={onClose}>

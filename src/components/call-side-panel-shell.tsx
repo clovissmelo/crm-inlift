@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import "./call-script-guide.css";
 
 type Props = {
@@ -12,6 +12,8 @@ type Props = {
   collapsedLabel: string;
   onCollapse?: () => void;
   onExpand?: () => void;
+  /** Fecha o painel recolhido (X ao lado do botão). */
+  onClose?: () => void;
   /** Ações no canto superior (ex.: voltar ao cenário no simulador). */
   headerActions?: ReactNode;
   children: ReactNode;
@@ -28,6 +30,7 @@ export function CallSidePanelShell({
   collapsedLabel,
   onCollapse,
   onExpand,
+  onClose,
   headerActions,
   children,
   footer,
@@ -40,6 +43,17 @@ export function CallSidePanelShell({
           <PanelRightOpen size={18} aria-hidden />
           {collapsedLabel}
         </button>
+        {onClose ? (
+          <button
+            type="button"
+            className="btn btn-icon-sm call-script-collapsed-close"
+            onClick={onClose}
+            title="Fechar"
+            aria-label="Fechar simulador"
+          >
+            <X size={16} aria-hidden />
+          </button>
+        ) : null}
       </div>
     );
   }

@@ -679,11 +679,14 @@ export function Api4comCallResultForm({
     scriptRegisteredContactAppliedRef.current = true;
     const layer = contactLayerFromProfileTags(contact.profile_tags);
     setSelectedRegisteredContactId(contact.id);
-    setContactLayerChoice((prev) => prev ?? layer);
+    setContactLayerChoice(layer);
+    setContactLayerLocked(layer === "decisor" || layer === "outra");
     setContactedPersonName((prev) => prev.trim() || contact.name);
     setContactedPersonJobTitle((prev) => prev.trim() || contact.job_title?.trim() || "");
     setContactedPersonPhone((prev) => prev.trim() || contact.phone?.trim() || contact.whatsapp?.trim() || "");
-  }, [call, contactsLoading, registeredContacts]);
+    setPersonFieldsFromScript(true);
+    setPersonFieldsEditing(false);
+  }, [call, contactsLoading, registeredContacts, resultTypeId]);
 
   useEffect(() => {
     if (unlinkedPhase !== "pick_client") return;
@@ -871,7 +874,7 @@ export function Api4comCallResultForm({
     const log = normalizeCallScriptLog(call.script_flow_log);
     const { name, jobTitle } = personFromScriptLog(log);
     if (!name.trim() && !jobTitle.trim()) return;
-    const key = `${call.id}:${log.length}:${name}:${jobTitle}`;
+    const key = `${call.id}:${log.length}:${name}:${jobTitle}:${resultTypeId}`;
     if (scriptPersonPrefillRef.current === key) return;
     scriptPersonPrefillRef.current = key;
     if (name.trim()) setContactedPersonName(name);
@@ -880,7 +883,7 @@ export function Api4comCallResultForm({
       setPersonFieldsFromScript(true);
       setPersonFieldsEditing(false);
     }
-  }, [call, call?.script_flow_log, contextLoading, personFieldsEditing]);
+  }, [call, call?.script_flow_log, contextLoading, personFieldsEditing, resultTypeId]);
 
   useEffect(() => {
     if (!call || contextLoading || !callWasAnswered) return;
@@ -2000,7 +2003,6 @@ export function Api4comCallResultForm({
                 return;
               }
               setResultTypeId(id);
-              setSelectedRegisteredContactId(null);
               setFieldErrors((e) => ({ ...e, commercial: false, nextSchedule: false }));
               if (row) {
                 const effective = resolveEffectiveBdrRules(row, attendanceRules);
@@ -2014,7 +2016,34 @@ export function Api4comCallResultForm({
                   })
                 );
               }
-              if (!resultLockedByIntegration) {
+              const scriptLog = normalizeCallScriptLog(call?.script_flow_log);
+              const scriptLayer = contactLayerFromScriptLog(scriptLog);
+              const scriptPerson = personFromScriptLog(scriptLog);
+              const scriptContactId = contactIdFromScriptLog(scriptLog);
+              const keepScriptContact =
+                row?.slug !== "sem_contato" &&
+                (scriptLayer === "decisor" ||
+                  scriptLayer === "outra" ||
+                  Boolean(scriptPerson.name.trim()) ||
+                  scriptContactId != null);
+              if (keepScriptContact) {
+                // O contato já foi escolhido no roteiro: não pedir de novo ao trocar o resultado.
+                scriptContactPrefillKeyRef.current = "";
+                scriptPersonPrefillRef.current = "";
+                scriptRegisteredContactAppliedRef.current = false;
+                if (scriptLayer === "decisor" || scriptLayer === "outra") {
+                  setContactLayerChoice(scriptLayer);
+                  setContactLayerLocked(true);
+                }
+                if (scriptContactId != null) setSelectedRegisteredContactId(scriptContactId);
+                if (scriptPerson.name.trim()) {
+                  setContactedPersonName(scriptPerson.name);
+                  setPersonFieldsFromScript(true);
+                  setPersonFieldsEditing(false);
+                }
+                if (scriptPerson.jobTitle.trim()) setContactedPersonJobTitle(scriptPerson.jobTitle);
+              } else if (!resultLockedByIntegration) {
+                setSelectedRegisteredContactId(null);
                 setContactLayerChoice(null);
                 setContactOutcomeId("");
                 setContactLayerLocked(false);
