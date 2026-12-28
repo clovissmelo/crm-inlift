@@ -188,9 +188,9 @@ export function AppShell({
             >
               <Image
                 src="/inlift-logo.png"
-                alt="INLIFT GROUP"
-                width={152}
-                height={34}
+                alt="INLIFT CRM"
+                width={220}
+                height={32}
                 className="sidebar-logo"
                 priority
               />

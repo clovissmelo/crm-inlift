@@ -220,6 +220,13 @@ export function ClientDetailView({
   const [scheduleContactOpen, setScheduleContactOpen] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(!!openMeetingForm);
   const [meetingProductId, setMeetingProductId] = useState<number | undefined>();
+  const [editingMeetingId, setEditingMeetingId] = useState<number | null>(null);
+  const [scheduledMeeting, setScheduledMeeting] = useState<{
+    id: number;
+    starts_at: string;
+    label: string;
+    product_name: string | null;
+  } | null>(null);
   const [reconsultOpen, setReconsultOpen] = useState(false);
   const [editEmpresa, setEditEmpresa] = useState(false);
   const [addingContact, setAddingContact] = useState(false);
@@ -294,6 +301,32 @@ export function ClientDetailView({
   useEffect(() => {
     if (openMeetingForm) setMeetingOpen(true);
   }, [openMeetingForm]);
+
+  const loadScheduledMeeting = useCallback(async () => {
+    const res = await fetch(`/api/clients/${initialClient.id}/upcoming-agendas`, { credentials: "same-origin" });
+    if (!res.ok) {
+      setScheduledMeeting(null);
+      return null;
+    }
+    const data = (await res.json()) as {
+      items?: Array<{ kind: string; id: number; label: string; scheduled_at: string; product_name?: string | null }>;
+    };
+    const meeting = (data.items ?? []).find((item) => item.kind === "meeting");
+    const next = meeting
+      ? {
+          id: meeting.id,
+          starts_at: meeting.scheduled_at,
+          label: meeting.label,
+          product_name: meeting.product_name ?? null
+        }
+      : null;
+    setScheduledMeeting(next);
+    return next;
+  }, [initialClient.id]);
+
+  useEffect(() => {
+    void loadScheduledMeeting();
+  }, [loadScheduledMeeting]);
 
   useEffect(() => {
     setOppList(opportunities);
@@ -654,6 +687,7 @@ export function ClientDetailView({
     if (intent === "schedule") setScheduleContactOpen(true);
     else {
       setMeetingProductId(productId ?? undefined);
+      setEditingMeetingId(null);
       setMeetingOpen(true);
     }
   }
@@ -932,7 +966,14 @@ export function ClientDetailView({
 
       <MeetingFormModal
         open={meetingOpen}
-        onClose={() => setMeetingOpen(false)}
+        onClose={() => {
+          setMeetingOpen(false);
+          setEditingMeetingId(null);
+        }}
+        onSaved={() => {
+          void loadScheduledMeeting();
+        }}
+        meetingId={editingMeetingId ?? undefined}
         clientId={initialClient.id}
         clientName={clientDisplayName}
         contacts={contacts}
@@ -1139,6 +1180,57 @@ export function ClientDetailView({
       </CadastroModal>
 
       {error ? <div className="alert alert-error">{error}</div> : null}
+
+      {scheduledMeeting ? (
+        <div className="client-scheduled-meeting">
+          <p>
+            Agendada reunião para{" "}
+            {new Intl.DateTimeFormat("pt-BR", {
+              timeZone: "America/Sao_Paulo",
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric"
+            }).format(new Date(scheduledMeeting.starts_at))}{" "}
+            - {scheduledMeeting.product_name?.trim() || scheduledMeeting.label}
+          </p>
+          <div className="client-scheduled-meeting-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setEditingMeetingId(scheduledMeeting.id);
+                setMeetingOpen(true);
+              }}
+            >
+              Editar
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                void (async () => {
+                  const ok = await requestCadastroDelete(
+                    `reunião de ${scheduledMeeting.product_name?.trim() || scheduledMeeting.label}`
+                  );
+                  if (!ok) return;
+                  const meetingId = scheduledMeeting.id;
+                  const res = await fetch(`/api/meetings/${meetingId}/cancel`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ scope: "all" })
+                  });
+                  const remaining = await loadScheduledMeeting();
+                  if (remaining?.id === meetingId) {
+                    setError(res.ok ? "Não foi possível excluir a reunião." : "Não foi possível excluir a reunião.");
+                  }
+                })();
+              }}
+            >
+              Excluir
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className="panel client-detail-section">
         <ClientPanelHead

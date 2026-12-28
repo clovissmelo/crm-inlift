@@ -1,6 +1,6 @@
 "use client";
 
-import { Mail, MessageCircle, Phone } from "lucide-react";
+import { Mail, MessageCircle, Phone, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CadastroModal, CadastroPageHeader, CadastroRowActions, requestCadastroDelete } from "@/components/cadastro-ui";
 import { FilterBar, FilterSelect } from "@/components/filter-bar";
@@ -71,6 +71,10 @@ export function AbordagensAdmin({ products, canDelete = false }: { products: Pro
   const [scriptEditingId, setScriptEditingId] = useState<number | null>(null);
   const [scriptForm, setScriptForm] = useState<ScriptForm>(emptyScriptForm());
   const [scriptSaving, setScriptSaving] = useState(false);
+  const [scriptStepMeta, setScriptStepMeta] = useState({ current: 1, total: 1 });
+  const onScriptStepMeta = useCallback((current: number, total: number) => {
+    setScriptStepMeta({ current, total });
+  }, []);
   const [scriptSaveNotice, setScriptSaveNotice] = useState<string | null>(null);
   const [flowEditorKey, setFlowEditorKey] = useState(0);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
@@ -149,6 +153,11 @@ export function AbordagensAdmin({ products, canDelete = false }: { products: Pro
     e.preventDefault();
     setScriptSaving(true);
     setError(null);
+    if (!scriptForm.title.trim()) {
+      setScriptSaving(false);
+      setError("Informe o nome do roteiro.");
+      return;
+    }
     if (scriptForm.script_type === "call" && !parseCallScriptBody(scriptForm.body)) {
       setScriptSaving(false);
       setError("Configure ao menos uma etapa no fluxo de ligação.");
@@ -196,103 +205,198 @@ export function AbordagensAdmin({ products, canDelete = false }: { products: Pro
     void load();
   }
 
-  const scriptEditorForm = (
-    <form onSubmit={saveScript}>
-      {error ? <div className="alert alert-error">{error}</div> : null}
-      {scriptSaveNotice ? (
-        <div className="alert" style={{ marginBottom: 12 }}>
-          {scriptSaveNotice}
+  const scriptMetaFields = (
+    <>
+      <div className="field">
+        <label className="label">Título</label>
+        <input
+          className="input"
+          value={scriptForm.title}
+          onChange={(e) => setScriptForm((f) => ({ ...f, title: e.target.value }))}
+          required
+        />
+      </div>
+      <div className="field">
+        <label className="label">Tipo</label>
+        <select
+          className="select"
+          value={scriptForm.script_type}
+          onChange={(e) =>
+            setScriptForm((f) => ({ ...f, script_type: e.target.value as "call" | "whatsapp" | "email" }))
+          }
+        >
+          <option value="call">Script de ligação</option>
+          <option value="whatsapp">WhatsApp</option>
+          <option value="email">E-mail</option>
+        </select>
+      </div>
+      <div className="field">
+        <label className="label">Produto (opcional)</label>
+        <select
+          className="select"
+          value={scriptForm.product_id}
+          onChange={(e) => setScriptForm((f) => ({ ...f, product_id: e.target.value }))}
+        >
+          <option value="">Geral</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label className="label">Situação</label>
+        <select
+          className="select"
+          value={scriptForm.status}
+          onChange={(e) => setScriptForm((f) => ({ ...f, status: e.target.value as "active" | "inactive" }))}
+        >
+          <option value="active">Ativo</option>
+          <option value="inactive">Inativo</option>
+        </select>
+      </div>
+    </>
+  );
+
+  const scriptEditorForm =
+    scriptForm.script_type === "call" ? (
+      <form className="roteiro-modal-form" onSubmit={saveScript}>
+        {error ? <div className="alert alert-error">{error}</div> : null}
+        {scriptSaveNotice ? (
+          <div className="alert" style={{ marginBottom: 12 }}>
+            {scriptSaveNotice}
+          </div>
+        ) : null}
+        <ScriptFlowEditor
+          key={`flow-${scriptEditingId ?? "new"}-${flowEditorKey}`}
+          body={scriptForm.body}
+          onBodyChange={(body) => setScriptForm((f) => ({ ...f, body }))}
+          onStepMetaChange={onScriptStepMeta}
+          moreOptionsExtra={
+            <div className="roteiro-meta-grid">
+              <div className="field">
+                <label className="label">Tipo</label>
+                <select
+                  className="select"
+                  value={scriptForm.script_type}
+                  onChange={(e) =>
+                    setScriptForm((f) => ({ ...f, script_type: e.target.value as "call" | "whatsapp" | "email" }))
+                  }
+                >
+                  <option value="call">Script de ligação</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="email">E-mail</option>
+                </select>
+              </div>
+              <div className="field">
+                <label className="label">Produto (opcional)</label>
+                <select
+                  className="select"
+                  value={scriptForm.product_id}
+                  onChange={(e) => setScriptForm((f) => ({ ...f, product_id: e.target.value }))}
+                >
+                  <option value="">Geral</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label className="label">Situação</label>
+                <select
+                  className="select"
+                  value={scriptForm.status}
+                  onChange={(e) => setScriptForm((f) => ({ ...f, status: e.target.value as "active" | "inactive" }))}
+                >
+                  <option value="active">Ativo</option>
+                  <option value="inactive">Inativo</option>
+                </select>
+              </div>
+            </div>
+          }
+        />
+        <div className="roteiro-modal-foot">
+          <span className="muted">
+            {scriptStepMeta.total > 0
+              ? `Etapa ${scriptStepMeta.current} de ${scriptStepMeta.total}`
+              : "Nenhuma etapa"}
+          </span>
+          <div className="roteiro-modal-foot-actions">
+            <button type="button" className="btn" onClick={closeScriptModal}>
+              Cancelar
+            </button>
+            <button className="btn roteiro-save" type="submit" disabled={scriptSaving}>
+              {scriptSaving ? "Salvando…" : "Salvar roteiro"}
+            </button>
+          </div>
         </div>
-      ) : null}
-      <div className="filters-row script-modal-meta-row">
-        <div className="field script-modal-meta-title">
-          <label className="label">Título</label>
-          <input
-            className="input"
-            value={scriptForm.title}
-            onChange={(e) => setScriptForm((f) => ({ ...f, title: e.target.value }))}
+      </form>
+    ) : (
+      <form onSubmit={saveScript}>
+        {error ? <div className="alert alert-error">{error}</div> : null}
+        {scriptSaveNotice ? (
+          <div className="alert" style={{ marginBottom: 12 }}>
+            {scriptSaveNotice}
+          </div>
+        ) : null}
+        <div className="filters-row script-modal-meta-row">{scriptMetaFields}</div>
+        <div className="field">
+          <label className="label">Texto</label>
+          <textarea
+            className="textarea"
+            value={scriptForm.body}
+            onChange={(e) => setScriptForm((f) => ({ ...f, body: e.target.value }))}
             required
           />
         </div>
-        <div className="field">
-          <label className="label">Tipo</label>
-          <select
-            className="select"
-            value={scriptForm.script_type}
-            onChange={(e) =>
-              setScriptForm((f) => ({ ...f, script_type: e.target.value as "call" | "whatsapp" | "email" }))
-            }
-          >
-            <option value="call">Script de ligação</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="email">E-mail</option>
-          </select>
+        <p className="muted" style={{ fontSize: "0.75rem" }}>
+          Placeholders: {PLACEHOLDER_HELP.map((p) => p.key).join(", ")}
+        </p>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <button type="button" className="btn" onClick={closeScriptModal}>
+            Cancelar
+          </button>
+          <button className="btn btn-primary" type="submit" disabled={scriptSaving}>
+            {scriptSaving ? "Salvando…" : "Salvar"}
+          </button>
         </div>
-        <div className="field">
-          <label className="label">Produto (opcional)</label>
-          <select
-            className="select"
-            value={scriptForm.product_id}
-            onChange={(e) => setScriptForm((f) => ({ ...f, product_id: e.target.value }))}
-          >
-            <option value="">Geral</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label className="label">Situação</label>
-          <select
-            className="select"
-            value={scriptForm.status}
-            onChange={(e) => setScriptForm((f) => ({ ...f, status: e.target.value as "active" | "inactive" }))}
-          >
-            <option value="active">Ativo</option>
-            <option value="inactive">Inativo</option>
-          </select>
-        </div>
+      </form>
+    );
+
+  const callScriptHeader = (
+    <header className="roteiro-modal-head">
+      <div>
+        <p className="roteiro-modal-kicker">{scriptEditingId ? "Editar roteiro" : "Novo roteiro"}</p>
+        <input
+          id="abordagem-script-test-title"
+          className="roteiro-modal-title-input"
+          value={scriptForm.title}
+          onChange={(e) => setScriptForm((f) => ({ ...f, title: e.target.value }))}
+          placeholder="Nome do roteiro"
+          aria-label="Nome do roteiro"
+          required
+        />
       </div>
-      {scriptForm.script_type === "call" ? (
-        <div className="field script-flow-modal-field">
-          <ScriptFlowEditor
-            key={`flow-${scriptEditingId ?? "new"}-${flowEditorKey}`}
-            body={scriptForm.body}
-            onBodyChange={(body) => setScriptForm((f) => ({ ...f, body }))}
-            testSplitActive={splitTestMode}
-            onTestToggle={() => {
-              if (splitTestMode) setSimulatorOpen(false);
-              else testScriptFromModal();
-            }}
-          />
-        </div>
-      ) : (
-        <>
-          <div className="field">
-            <label className="label">Texto</label>
-            <textarea
-              className="textarea"
-              value={scriptForm.body}
-              onChange={(e) => setScriptForm((f) => ({ ...f, body: e.target.value }))}
-              required
-            />
-          </div>
-          <p className="muted" style={{ fontSize: "0.75rem" }}>
-            Placeholders: {PLACEHOLDER_HELP.map((p) => p.key).join(", ")}
-          </p>
-        </>
-      )}
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-        <button type="button" className="btn" onClick={closeScriptModal}>
-          Cancelar
+      <div className="roteiro-modal-actions">
+        <button
+          type="button"
+          className="roteiro-test-btn"
+          onClick={() => {
+            if (splitTestMode) setSimulatorOpen(false);
+            else testScriptFromModal();
+          }}
+        >
+          <Play size={14} />
+          {splitTestMode ? "Ocultar teste" : "Testar roteiro"}
         </button>
-        <button className="btn btn-primary" type="submit" disabled={scriptSaving}>
-          {scriptSaving ? "Salvando…" : "Salvar"}
+        <button type="button" className="btn cadastro-modal-close" onClick={closeScriptModal} aria-label="Fechar">
+          ×
         </button>
       </div>
-    </form>
+    </header>
   );
 
   return (
@@ -364,21 +468,8 @@ export function AbordagensAdmin({ products, canDelete = false }: { products: Pro
             aria-labelledby="abordagem-script-test-title"
           >
             <div className="abordagem-script-test-split-editor">
-              <header className="abordagem-script-test-split-editor-head">
-                <div>
-                  <h2 id="abordagem-script-test-title">
-                    {scriptEditingId ? "Editar script" : "Novo script / modelo"}
-                  </h2>
-                  <p className="muted abordagem-script-test-split-hint">
-                    Edite o roteiro à esquerda e conduza o teste à direita. Alterações aqui refletem no simulador; use
-                    &quot;Reiniciar etapas&quot; no painel se mudar a ordem das etapas.
-                  </p>
-                </div>
-                <button type="button" className="btn cadastro-modal-close" onClick={closeScriptModal} aria-label="Fechar">
-                  ×
-                </button>
-              </header>
-              <div className="abordagem-script-test-split-editor-body ui-scroll ui-scroll-elevated">
+              {callScriptHeader}
+              <div className="abordagem-script-test-split-editor-body ui-scroll ui-scroll-elevated roteiro-modal-body">
                 {scriptEditorForm}
               </div>
             </div>
@@ -392,14 +483,29 @@ export function AbordagensAdmin({ products, canDelete = false }: { products: Pro
             </div>
           </div>
         ) : (
-          <CadastroModal
-            open
-            title={scriptEditingId ? "Editar script" : "Novo script / modelo"}
-            onClose={closeScriptModal}
-            extraWide
-          >
-            {scriptEditorForm}
-          </CadastroModal>
+          scriptForm.script_type === "call" ? (
+            <div className="roteiro-modal-root" role="presentation" onClick={closeScriptModal}>
+              <div
+                className="roteiro-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="abordagem-script-test-title"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {callScriptHeader}
+                <div className="roteiro-modal-body">{scriptEditorForm}</div>
+              </div>
+            </div>
+          ) : (
+            <CadastroModal
+              open
+              title={scriptEditingId ? "Editar script" : "Novo script / modelo"}
+              onClose={closeScriptModal}
+              extraWide
+            >
+              {scriptEditorForm}
+            </CadastroModal>
+          )
         )
       ) : null}
     </div>

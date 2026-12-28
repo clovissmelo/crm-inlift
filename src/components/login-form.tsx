@@ -34,9 +34,9 @@ export function LoginForm() {
 
   return (
     <form className="login-form" onSubmit={onSubmit}>
-      <p className="login-form__eyebrow">CRM INLIFT</p>
+      <p className="login-form__eyebrow">Acesse sua conta</p>
       <h1 className="login-form__title">Bem-vindo de volta</h1>
-      <p className="login-form__subtitle">Acesse sua conta para continuar.</p>
+      <p className="login-form__subtitle">Entre para continuar sua gestão comercial.</p>
 
       {error ? <div className="login-error">{error}</div> : null}
 
@@ -104,7 +104,7 @@ export function LoginForm() {
         ) : null}
       </button>
 
-      <p className="login-support">Problemas para acessar? Fale com o administrador.</p>
+      <p className="login-support">Precisa de ajuda? Fale com o administrador.</p>
     </form>
   );
 }

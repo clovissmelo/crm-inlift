@@ -2,11 +2,14 @@ import Image from "next/image";
 import {
   BarChart3,
   Calendar,
-  ListChecks,
+  CheckCircle2,
+  Handshake,
+  Layers,
   Target,
-  UserPlus
+  Users
 } from "lucide-react";
 import type { Route } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/login-form";
 import { getCurrentUser } from "@/lib/auth";
@@ -15,12 +18,17 @@ import "./login.css";
 
 export const dynamic = "force-dynamic";
 
+const PIPELINE = [
+  { icon: Users, label: "Novos leads" },
+  { icon: Handshake, label: "Em negociação" },
+  { icon: CheckCircle2, label: "Negócios fechados" }
+] as const;
+
 const FEATURES = [
-  { icon: UserPlus, line1: "Criação de", line2: "leads" },
-  { icon: Target, line1: "Prospecção de", line2: "clientes" },
-  { icon: Calendar, line1: "Agendamentos", line2: "integrados" },
-  { icon: ListChecks, line1: "Acompanhamento", line2: "do ciclo" },
-  { icon: BarChart3, line1: "Resultados", line2: "claros" }
+  { icon: Target, label: "Prospecção" },
+  { icon: Calendar, label: "Agendamentos" },
+  { icon: Layers, label: "Gestão do ciclo" },
+  { icon: BarChart3, label: "Resultados" }
 ] as const;
 
 export default async function LoginPage() {
@@ -29,50 +37,59 @@ export default async function LoginPage() {
 
   return (
     <main className="login-page">
-      <aside className="login-page__hero">
-        <div className="login-page__brand">
-          <Image
-            src="/inlift-logo.png"
-            alt="INLIFT GROUP"
-            width={168}
-            height={38}
-            className="login-page__brand-mark"
-            priority
-          />
-        </div>
-        <div className="login-page__hero-body">
+      <header className="login-page__top">
+        <Image
+          src="/inlift-logo.png"
+          alt="INLIFT CRM"
+          width={240}
+          height={36}
+          className="login-page__brand-mark"
+          priority
+        />
+        <p className="login-page__solution">Uma solução Inlift Group</p>
+      </header>
+
+      <div className="login-page__body">
+        <section className="login-page__hero" aria-label="Sobre o CRM">
           <h1 className="login-page__headline">
             <span className="login-page__headline-line">Relacionamentos que</span>
-            <span className="login-page__headline-line">geram negócios.</span>
+            <span className="login-page__headline-line login-page__headline-line--accent">geram negócios.</span>
           </h1>
           <p className="login-page__subhead">Sua operação comercial em um só lugar.</p>
-          <ul className="login-page__features">
-            {FEATURES.map(({ icon: Icon, line1, line2 }) => (
-              <li key={`${line1}-${line2}`} className="login-page__feature">
-                <span className="login-page__feature-icon">
+
+          <ol className="login-page__pipeline">
+            {PIPELINE.map(({ icon: Icon, label }, index) => (
+              <li key={label} className="login-page__pipeline-item">
+                <span className="login-page__pipeline-card">
                   <Icon size={22} strokeWidth={1.75} aria-hidden />
+                  <span>{label}</span>
                 </span>
-                <span className="login-page__feature-label">
-                  <span className="login-page__feature-label-line">{line1}</span>
-                  <span className="login-page__feature-label-line">{line2}</span>
-                </span>
+                {index < PIPELINE.length - 1 ? <span className="login-page__pipeline-link" aria-hidden /> : null}
+              </li>
+            ))}
+          </ol>
+
+          <ul className="login-page__features">
+            {FEATURES.map(({ icon: Icon, label }) => (
+              <li key={label} className="login-page__feature">
+                <Icon size={22} strokeWidth={1.75} aria-hidden />
+                <span>{label}</span>
               </li>
             ))}
           </ul>
-        </div>
-      </aside>
+        </section>
 
-      <section className="login-page__auth" aria-label="Acesso ao sistema">
-        <div className="login-page__auth-stack">
+        <section className="login-page__auth" aria-label="Acesso ao sistema">
           <div className="login-card">
             <LoginForm />
           </div>
-          <footer className="login-page__auth-footer">
-            <p className="login-page__auth-footer-title">Inlift Group</p>
-            <p className="login-page__auth-footer-sub">Gestão comercial</p>
-          </footer>
-        </div>
-      </section>
+        </section>
+      </div>
+
+      <footer className="login-page__footer">
+        <p>© 2026 Inlift Group. Todos os direitos reservados.</p>
+        <Link href="/privacidade">Privacidade</Link>
+      </footer>
     </main>
   );
 }

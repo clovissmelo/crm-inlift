@@ -5,6 +5,7 @@ export type ClientAgendaItem = {
   id: number;
   label: string;
   scheduled_at: string;
+  product_name?: string | null;
 };
 
 export async function fetchClientUpcomingAgendas(clientId: number): Promise<ClientAgendaItem[]> {

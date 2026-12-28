@@ -19,8 +19,8 @@ export default async function ApiPortalTrocarSenhaPage() {
       <div style={{ marginBottom: "1.5rem" }}>
         <Image
           src="/inlift-logo.png"
-          alt="INLIFT"
-          width={140}
+          alt="INLIFT CRM"
+          width={214}
           height={32}
           priority
           style={{ height: "auto", width: "auto", maxHeight: "2rem" }}

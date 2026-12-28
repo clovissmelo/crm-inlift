@@ -45,11 +45,17 @@ type Card = {
   estimated_value: string | null;
   estimated_value_tbd: boolean;
   next_action_at: string | null;
+  meeting_starts_at: string | null;
   pipeline_stage_id: number;
   row_version: number;
 };
 
 const TEMP_LABEL: Record<string, string> = { cold: "Frio", warm: "Morno", hot: "Quente" };
+
+function isScheduledStage(name: string) {
+  const normalized = name.trim().toLowerCase();
+  return normalized === "agendada" || normalized === "agendado" || normalized.startsWith("agendad");
+}
 
 function cardTemperatureQual(value: string | null | undefined): LeadQualification | null {
   if (value === "cold" || value === "warm" || value === "hot") return value;
@@ -479,27 +485,39 @@ export function FunilKanbanView({
                     />
                   ) : null}
                   {!isProspeccaoCol
-                    ? (byStage.get(stage.id) ?? []).map((card) => (
+                    ? (byStage.get(stage.id) ?? []).map((card) => {
+                    const scheduled = isScheduledStage(stage.name);
+                    const meetingAt = card.meeting_starts_at || card.next_action_at;
+                    return (
                     <div key={card.id} className="kanban-card" draggable onDragStart={(e) => handleDragStart(e, card)}>
                       <Link href={`/clientes/${card.client_id}`} className="kanban-card-title">
                         {card.client_name}
                       </Link>
-                      <div className="muted" style={{ fontSize: "0.85rem" }}>
+                      <div className="muted" style={{ fontSize: "0.9rem" }}>
                         {card.product_name}
                       </div>
-                      <div style={{ fontSize: "0.85rem" }}>{card.title}</div>
+                      {scheduled ? (
+                        <div style={{ fontSize: "0.9rem" }}>
+                          {meetingAt ? formatSpDateTime(meetingAt) : "Sem data de reunião"}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: "0.9rem" }}>{card.title}</div>
+                      )}
                       <div className="kanban-card-meta">
                         {card.owner_name ? <span>Resp.: {card.owner_name}</span> : null}
-                        {card.closer_name ? <span>BDR: {card.closer_name}</span> : null}
-                        {(() => {
-                          const qual = cardTemperatureQual(card.temperature);
-                          if (qual) return <LeadQualificationBadge value={qual} />;
-                          if (card.temperature) {
-                            return <span>{TEMP_LABEL[card.temperature] ?? card.temperature}</span>;
-                          }
-                          return null;
-                        })()}
+                        {scheduled ? null : card.closer_name ? <span>BDR: {card.closer_name}</span> : null}
+                        {scheduled
+                          ? null
+                          : (() => {
+                              const qual = cardTemperatureQual(card.temperature);
+                              if (qual) return <LeadQualificationBadge value={qual} />;
+                              if (card.temperature) {
+                                return <span>{TEMP_LABEL[card.temperature] ?? card.temperature}</span>;
+                              }
+                              return null;
+                            })()}
                       </div>
+                      {scheduled ? null : (
                       <div className="kanban-card-meta">
                         {card.estimated_value_tbd ? (
                           <span>Valor a definir</span>
@@ -508,11 +526,13 @@ export function FunilKanbanView({
                         ) : null}
                         {card.next_action_at ? <span>Próx.: {formatSpDateTime(card.next_action_at)}</span> : null}
                       </div>
+                      )}
                       <div className="kanban-card-stage-picker">
                         <StagePicker card={card} stages={stages} onPick={(to, kind) => beginStageMove(card, to, kind)} />
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                     : null}
                 </div>
               </div>
