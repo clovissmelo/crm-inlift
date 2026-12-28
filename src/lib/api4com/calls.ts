@@ -12,6 +12,11 @@ import { API4COM_NO_EXTENSION_MESSAGE } from "@/lib/api4com/dial-identity-shared
 import { assertApi4comExtensionLinkedToToken } from "@/lib/api4com/extension-account";
 import { normalizeApi4comCalledNumber, normalizeApi4comExtension, toApi4comCalledE164 } from "@/lib/api4com/phone";
 import { normalizeCallScriptLog, type CallScriptLogEntry } from "@/lib/call-script-log";
+import {
+  conversationDurationSeconds,
+  listedCallWasAnswered,
+  resolveHangupAnswer
+} from "@/lib/api4com/answer-signals";
 
 /** initiating/ringing sem webhook há mais que isso → falha automática */
 export const API4COM_STALE_RINGING_MS = 20 * 60 * 1000;
@@ -444,28 +449,39 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
   }
 
   // Preferir o mesmo caminho do webhook (completed + result_pending) para o complemento abrir na hora.
+  // A operadora pode levar um instante para publicar answeredAt/duração depois do hangup.
   let reconciled = false;
   if (!row.ended_at) {
-    try {
-      reconciled = await reconcileApi4comCallFromProvider(callId, userId, { force: true });
-    } catch {
-      reconciled = false;
+    for (let attempt = 0; attempt < 4 && !reconciled; attempt += 1) {
+      try {
+        reconciled = await reconcileApi4comCallFromProvider(callId, userId, { force: true });
+      } catch {
+        reconciled = false;
+      }
+      if (!reconciled && attempt < 3) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
     }
   }
 
-  const isWarmScreen = await callIsWarmScreenCall(callId, row.metadata_json);
+  const fresh = (await getCallDetailForUser(callId, userId)) ?? row;
+  const isWarmScreen = await callIsWarmScreenCall(callId, fresh.metadata_json);
   const now = nowIso();
-  const resultPending = !row.approach_id && !isWarmScreen;
+  const resultPending = !fresh.approach_id && !isWarmScreen;
   if (resultPending) {
     await ensureDialSessionRoot(callId);
     await clearPendingOnSiblingCalls(callId);
   }
 
   // Atendimento só vale se a telefonia marcou answered_at ou a chamada já estava em curso.
-  // Roteiro aberto ou ramal ainda chamando não bastam.
-  const forceAnswered = Boolean(row.answered_at) || row.status === "in_progress";
+  // Roteiro aberto ou ramal ainda chamando não bastam. Relê o registro: o reconcile pode ter gravado o atendimento.
+  const forceAnswered =
+    Boolean(fresh.answered_at) ||
+    fresh.status === "in_progress" ||
+    Boolean(row.answered_at) ||
+    row.status === "in_progress";
 
-  if (!row.ended_at && !reconciled) {
+  if (!fresh.ended_at && !reconciled) {
     await run(
       `
         UPDATE api4com_calls SET
@@ -546,6 +562,54 @@ export async function getCallDetailForUser(id: number, userId: number) {
   );
 }
 
+/** Marca atendimento enquanto a ligação ainda está aberta, para o painel sair de Chamando. */
+async function markCallAnswered(callId: number, answeredAt: string): Promise<void> {
+  await run(
+    `
+      UPDATE api4com_calls SET
+        status = CASE WHEN status IN ('initiating', 'ringing') THEN 'in_progress' ELSE status END,
+        answered_at = COALESCE(answered_at, @answeredAt),
+        updated_at = @now
+      WHERE id = @id AND ended_at IS NULL
+    `,
+    { id: callId, answeredAt, now: nowIso() }
+  );
+}
+
+/**
+ * Se o hangup local registrou sem contato antes do aviso de atendimento,
+ * desfaz esse automático para o BDR registrar o resultado real.
+ */
+async function reopenAutoNoContactIfAnswered(callId: number): Promise<void> {
+  const row = await get<{
+    answered_at: string | null;
+    approach_id: number | null;
+    commercial_snapshot: string | null;
+  }>(
+    `
+      SELECT c.answered_at, c.approach_id, a.commercial_result_name_snapshot AS commercial_snapshot
+      FROM api4com_calls c
+      LEFT JOIN approaches a ON a.id = c.approach_id
+      WHERE c.id = @id
+    `,
+    { id: callId }
+  );
+  if (!row?.answered_at || !row.approach_id) return;
+  if (row.commercial_snapshot !== "Sem contato (automático)") return;
+
+  await run(`DELETE FROM approaches WHERE id = @id`, { id: row.approach_id });
+  await run(
+    `
+      UPDATE api4com_calls SET
+        approach_id = NULL,
+        result_pending = true,
+        updated_at = @now
+      WHERE id = @id
+    `,
+    { id: callId, now: nowIso() }
+  );
+}
+
 const lastCallReconcileAt = new Map<number, number>();
 
 function dialIdentityUserIdFromCall(row: Api4comCallRow): number {
@@ -584,7 +648,15 @@ export async function reconcileApi4comCallFromProvider(
   if (!remote) return false;
   const remoteEndedAt = typeof remote.ended_at === "string" ? remote.ended_at.trim() : "";
   const remoteCause = typeof remote.hangup_cause === "string" ? remote.hangup_cause.trim() : "";
-  if (!remoteEndedAt && !remoteCause) return false;
+  const remoteAnsweredLive =
+    asIsoTimestamp(remote.answered_at) ?? asIsoTimestamp(remote.answeredAt);
+  if (!remoteEndedAt && !remoteCause) {
+    // Ligação ainda em curso: se a operadora já marcou atendimento, libera o roteiro sem esperar o webhook.
+    if (remoteAnsweredLive && !row.answered_at) {
+      await markCallAnswered(callId, remoteAnsweredLive);
+    }
+    return false;
+  }
 
   let meta: Record<string, unknown> = {};
   try {
@@ -593,11 +665,22 @@ export async function reconcileApi4comCallFromProvider(
     meta = {};
   }
 
-  const duration = typeof remote.duration === "number" ? remote.duration : Number(remote.duration) || 0;
+  const duration = conversationDurationSeconds(remote.duration);
   const startedAt = asIsoTimestamp(remote.started_at) ?? asIsoTimestamp(row.started_at) ?? undefined;
+  const remoteAnsweredAt =
+    asIsoTimestamp(remote.answered_at) ?? asIsoTimestamp(remote.answeredAt) ?? undefined;
   const answeredAt =
     asIsoTimestamp(row.answered_at) ??
-    (row.status === "in_progress" ? startedAt : undefined);
+    remoteAnsweredAt ??
+    (row.status === "in_progress" ? startedAt : undefined) ??
+    (listedCallWasAnswered({
+      endedAt: remoteEndedAt || remoteCause,
+      duration,
+      hangupCause: remoteCause,
+      answeredAt: remoteAnsweredAt
+    })
+      ? startedAt ?? new Date().toISOString()
+      : undefined);
 
   await processApi4comWebhook(
     {
@@ -608,12 +691,13 @@ export async function reconcileApi4comCallFromProvider(
       startedAt,
       answeredAt,
       endedAt: remoteEndedAt || new Date().toISOString(),
+      duration: duration ?? undefined,
       hangupCause: remoteCause || undefined,
       hangupCauseCode: remoteCause || undefined,
       recordUrl: remote.record_url,
       metadata: { ...meta, call_record_id: row.id }
     },
-    `reconcile:${row.id}:${remoteEndedAt || remoteCause || "ended"}`
+    `reconcile:${row.id}:${remoteEndedAt || remoteCause || "ended"}:${duration ?? "na"}:${answeredAt ?? "na"}`
   );
   lastCallReconcileAt.delete(callId);
   return true;
@@ -974,6 +1058,8 @@ export type Api4comWebhookPayload = {
   endedAt?: string;
   hangupCauseCode?: string | number;
   hangupCause?: string;
+  /** Duração da conversa em segundos, só no channel-hangup. */
+  duration?: number;
   recordUrl?: string;
   metadata?: Record<string, unknown>;
 };
@@ -1098,20 +1184,30 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
 
   const started = parseIso(payload.startedAt) ?? asIsoTimestamp(callRow.started_at);
   const ended = parseIso(payload.endedAt) ?? asIsoTimestamp(callRow.ended_at);
-  const hangupDuration = isHangup ? durationSeconds(started, ended) : null;
+  const wallDuration = isHangup ? durationSeconds(started, ended) : null;
+  const conversationDuration = isHangup ? conversationDurationSeconds(payload.duration) : null;
   const payloadAnswered = parseIso(payload.answeredAt);
   const storedAnswered = asIsoTimestamp(callRow.answered_at);
-  let answered = storedAnswered ?? (isAnswer ? payloadAnswered ?? new Date().toISOString() : null);
+  // No channel-answer, startedAt é o instante em que o destino atendeu.
+  const answerEventAt = isAnswer ? payloadAnswered ?? parseIso(payload.startedAt) ?? new Date().toISOString() : null;
+  let answered = storedAnswered ?? answerEventAt;
   let clearAnswered = false;
-  if (isHangup && hangupDuration === 0) {
-    answered = null;
-    clearAnswered = true;
-  } else if (isHangup && !answered && callRow.status === "in_progress") {
-    answered = payloadAnswered ?? started ?? new Date().toISOString();
+  if (isHangup) {
+    const resolved = resolveHangupAnswer({
+      storedAnsweredAt: storedAnswered,
+      payloadAnsweredAt: payloadAnswered,
+      conversationDuration: conversationDuration ?? (wallDuration === 0 ? 0 : null),
+      callStatus: callRow.status,
+      startedAt: started,
+      nowIso: new Date().toISOString(),
+      hangupCause: payload.hangupCause ?? (payload.hangupCauseCode != null ? String(payload.hangupCauseCode) : null)
+    });
+    answered = resolved.answeredAt;
+    clearAnswered = resolved.clearAnswered;
   }
 
   let status = callRow.status;
-  if (isAnswer) status = "in_progress";
+  if (isAnswer && !callRow.ended_at) status = "in_progress";
   if (isHangup) status = "completed";
 
   const rowMeta = (() => {
@@ -1159,7 +1255,7 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
       answered,
       clearAnswered,
       ended,
-      duration: durationSeconds(started, ended),
+      duration: conversationDuration ?? durationSeconds(started, ended),
       hangupCode: payload.hangupCauseCode != null ? String(payload.hangupCauseCode) : null,
       hangupLabel: payload.hangupCause ?? null,
       recordUrl: payload.recordUrl ?? null,
@@ -1202,6 +1298,9 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
   if (isHangup) {
     const { persistCallTechnicalResult } = await import("@/lib/api4com/persist-technical-result");
     await persistCallTechnicalResult(callRow.id);
+    if (answered && !clearAnswered) {
+      await reopenAutoNoContactIfAnswered(callRow.id);
+    }
     if (isWarmScreen) {
       const { getWarmScreenDialModeForCall } = await import("@/lib/warm-screen/dial-mode");
       const dialMode = await getWarmScreenDialModeForCall(callRow.id);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import {
   contactLayerFromScriptLog,
   normalizeCallScriptLog,
@@ -180,6 +180,7 @@ export function CallScriptGuidePanel({
   }, [stepId]);
 
   const scriptUnlocked = callScriptMayAdvance(call);
+  const advanceLocked = !scriptUnlocked;
   const currentScreenForContacts = flow && stepId ? (flow.screens[stepId] ?? null) : null;
   const needsContactPicker = Boolean(currentScreenForContacts && screenCreatesContact(currentScreenForContacts));
 
@@ -381,6 +382,17 @@ export function CallScriptGuidePanel({
           <PanelRightOpen size={18} aria-hidden />
           Script da ligação
         </button>
+        {onCloseSimulator ? (
+          <button
+            type="button"
+            className="btn btn-icon-sm call-script-collapsed-close"
+            onClick={onCloseSimulator}
+            title="Fechar"
+            aria-label="Fechar simulador"
+          >
+            <X size={16} aria-hidden />
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -412,6 +424,7 @@ export function CallScriptGuidePanel({
   }
 
   function goBack() {
+    if (advanceLocked) return;
     if (screen && screenCreatesContact(screen) && contactPickMode === "new") {
       setContactPickMode("pick");
       setNewContactLayer(null);
@@ -495,7 +508,7 @@ export function CallScriptGuidePanel({
   }
 
   function restartFlow() {
-    if (!flow) return;
+    if (!flow || advanceLocked) return;
     handoffSentRef.current = false;
     setHandoffPending(false);
     scriptCompletedRef.current = false;
@@ -569,7 +582,7 @@ export function CallScriptGuidePanel({
   }
 
   function skipSequential() {
-    if (!screen || !flow || !stepId || !screenAllowsSkip(screen)) return;
+    if (advanceLocked || !screen || !flow || !stepId || !screenAllowsSkip(screen)) return;
     const next = sequentialNext(flow, stepId);
     goNext(next, "skip");
   }
@@ -681,12 +694,12 @@ export function CallScriptGuidePanel({
   function renderNavRow(nextButton: ReactNode) {
     return (
       <div className={`call-script-nav-row${canSkipStep ? " call-script-nav-row--with-skip" : ""}`}>
-        <button type="button" className="btn call-script-btn-back" disabled={!canUseBack} onClick={goBack}>
+        <button type="button" className="btn call-script-btn-back" disabled={advanceLocked || !canUseBack} onClick={goBack}>
           <ChevronLeft size={18} aria-hidden />
           Voltar
         </button>
         {canSkipStep ? (
-          <button type="button" className="btn call-script-btn-skip" onClick={skipSequential}>
+          <button type="button" className="btn call-script-btn-skip" disabled={advanceLocked} onClick={skipSequential}>
             Pular
           </button>
         ) : null}
@@ -718,12 +731,12 @@ export function CallScriptGuidePanel({
         </header>
 
         <div className="call-script-panel-body">
-          {!scriptUnlocked ? (
+          {advanceLocked ? (
             <div>
               <p className="call-script-step-content">
                 {call.status === "ringing" || call.status === "initiating"
-                  ? "Chamando. O roteiro libera quando a ligação for atendida."
-                  : "Aguardando atendimento. O roteiro libera quando a ligação for atendida."}
+                  ? "Chamando. O início do roteiro já aparece; o avanço libera quando a ligação for atendida."
+                  : "Aguardando atendimento. O início do roteiro já aparece; o avanço libera quando a ligação for atendida."}
               </p>
               <p className="muted">
                 Status da ligação: <strong>{callScriptStatusLabel(call.status)}</strong>
@@ -734,7 +747,7 @@ export function CallScriptGuidePanel({
           ) : (
             <CallDialContextBanner callId={call.id} compact />
           )}
-          {!scriptUnlocked ? null : scriptCompleted ? (
+          {scriptCompleted ? (
             <div>
               <p className="muted">
                 Roteiro concluído. A ligação continua até você desligar; o complemento de registro abre em seguida.
@@ -769,7 +782,7 @@ export function CallScriptGuidePanel({
                 <button type="button" className="btn" onClick={() => setPendingMeeting(null)}>
                   Voltar
                 </button>
-                <button type="button" className="btn btn-primary call-script-btn-next" onClick={confirmPendingMeeting}>
+                <button type="button" className="btn btn-primary call-script-btn-next" disabled={advanceLocked} onClick={confirmPendingMeeting}>
                   Confirmar reunião
                   <ChevronRight size={18} aria-hidden />
                 </button>
@@ -802,6 +815,7 @@ export function CallScriptGuidePanel({
                               rows={3}
                               placeholder={field.placeholder}
                               value={captureDraft[field.key] ?? ""}
+                              disabled={advanceLocked}
                               onChange={(e) =>
                                 setCaptureDraft((d) => ({ ...d, [field.key]: e.target.value }))
                               }
@@ -812,6 +826,7 @@ export function CallScriptGuidePanel({
                               type={field.input === "tel" ? "tel" : "text"}
                               placeholder={field.placeholder}
                               value={captureDraft[field.key] ?? ""}
+                              disabled={advanceLocked}
                               onChange={(e) =>
                                 setCaptureDraft((d) => ({ ...d, [field.key]: e.target.value }))
                               }
@@ -846,6 +861,7 @@ export function CallScriptGuidePanel({
                                   key={contact.id}
                                   type="button"
                                   className="btn btn-primary call-script-btn-choice call-script-contact-choice"
+                                  disabled={advanceLocked}
                                   onClick={() => chooseExistingContact(contact)}
                                 >
                                   <span className="call-script-contact-choice-name">{contact.name}</span>
@@ -866,6 +882,7 @@ export function CallScriptGuidePanel({
                         <button
                           type="button"
                           className="btn call-script-btn-choice call-script-contact-new"
+                          disabled={advanceLocked}
                           onClick={() => setContactPickMode("new")}
                         >
                           Cadastrar novo contato
@@ -885,6 +902,7 @@ export function CallScriptGuidePanel({
                             type={field.input === "tel" ? "tel" : "text"}
                             placeholder={field.placeholder}
                             value={captureDraft[field.key] ?? ""}
+                            disabled={advanceLocked}
                             onChange={(e) =>
                               setCaptureDraft((d) => ({ ...d, [field.key]: e.target.value }))
                             }
@@ -897,6 +915,7 @@ export function CallScriptGuidePanel({
                           <button
                             type="button"
                             className="btn btn-primary call-script-btn-choice"
+                            disabled={advanceLocked}
                             onClick={() => chooseNewContactLayer("decisor")}
                           >
                             Sim, é o decisor
@@ -904,6 +923,7 @@ export function CallScriptGuidePanel({
                           <button
                             type="button"
                             className="btn btn-primary call-script-btn-choice"
+                            disabled={advanceLocked}
                             onClick={() => chooseNewContactLayer("outra")}
                           >
                             Não, é outra pessoa
@@ -966,6 +986,7 @@ export function CallScriptGuidePanel({
                         key={choice.label}
                         type="button"
                         className="btn btn-primary call-script-btn-choice"
+                        disabled={advanceLocked}
                         onClick={() => onBranchChoice(choice.next, choice.label)}
                       >
                         {choice.label}
@@ -973,7 +994,7 @@ export function CallScriptGuidePanel({
                     ))}
                   </div>
                   <div className="call-script-nav-row">
-                    <button type="button" className="btn call-script-btn-back" disabled={!canUseBack} onClick={goBack}>
+                    <button type="button" className="btn call-script-btn-back" disabled={advanceLocked || !canUseBack} onClick={goBack}>
                       <ChevronLeft size={18} aria-hidden />
                       Voltar
                     </button>
@@ -981,19 +1002,19 @@ export function CallScriptGuidePanel({
                 </>
               ) : contactPickerActive || contactNewFormActive ? (
                 <div className={`call-script-nav-row${canSkipStep ? " call-script-nav-row--with-skip" : ""}`}>
-                  <button type="button" className="btn call-script-btn-back" disabled={!canUseBack} onClick={goBack}>
+                  <button type="button" className="btn call-script-btn-back" disabled={advanceLocked || !canUseBack} onClick={goBack}>
                     <ChevronLeft size={18} aria-hidden />
                     Voltar
                   </button>
                   {canSkipStep ? (
-                    <button type="button" className="btn call-script-btn-skip" onClick={skipSequential}>
+                    <button type="button" className="btn call-script-btn-skip" disabled={advanceLocked} onClick={skipSequential}>
                       Pular
                     </button>
                   ) : null}
                 </div>
               ) : hasNextScreen || screenHasFillableFields(screen) ? (
                 renderNavRow(
-                  <button type="button" className="btn btn-primary call-script-btn-next" onClick={() => advanceSequential()}>
+                  <button type="button" className="btn btn-primary call-script-btn-next" disabled={advanceLocked} onClick={() => advanceSequential()}>
                     {screenHasFillableFields(screen)
                       ? hasNextScreen
                         ? "Salvar e continuar"
@@ -1013,7 +1034,7 @@ export function CallScriptGuidePanel({
                     <button
                       type="button"
                       className="btn btn-primary call-script-btn-next"
-                      disabled={handoffPending}
+                      disabled={handoffPending || advanceLocked}
                       onClick={() => advanceSequential()}
                     >
                       Concluir e registrar

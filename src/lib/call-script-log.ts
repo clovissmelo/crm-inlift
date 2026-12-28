@@ -59,7 +59,8 @@ export function contactIdFromScriptLog(log: CallScriptLogEntry[]): number | null
   for (let i = log.length - 1; i >= 0; i--) {
     const entry = log[i]!;
     const id = entry.selected_contact_id ?? entry.created_contact_id;
-    if (id != null && Number.isFinite(id) && id > 0) return id;
+    // IDs negativos são contatos fictícios do simulador; zero não identifica contato.
+    if (id != null && Number.isFinite(id) && id !== 0) return id;
   }
   return null;
 }

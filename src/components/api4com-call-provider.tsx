@@ -97,6 +97,8 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   const activeCallRef = useRef<ActiveCallForScript | null>(null);
   activeCallRef.current = activeCall;
   const activeFetchSeqRef = useRef(0);
+  const activeAppliedSeqRef = useRef(0);
+  const activeFetchInFlightRef = useRef(false);
   /** Evita fechar o complemento antes do /pending refletir o hangup. */
   const holdResultCallIdRef = useRef<number | null>(null);
 
@@ -124,37 +126,47 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
       setActiveCall(null);
       return;
     }
+    // Poll mais rápido que a resposta descartava todo resultado e a tela ficava em Chamando.
+    if (activeFetchInFlightRef.current) return;
+    activeFetchInFlightRef.current = true;
     const seq = ++activeFetchSeqRef.current;
-    if (isWarmScreenPath(pathname)) {
-      const res = await fetch("/api/warm-screen/assisted-call");
-      if (seq !== activeFetchSeqRef.current) return;
-      if (!res.ok) {
-        setActiveCall(null);
-        setCallScriptBody(null);
+    try {
+      if (isWarmScreenPath(pathname)) {
+        const res = await fetch("/api/warm-screen/assisted-call");
+        if (seq < activeAppliedSeqRef.current) return;
+        if (!res.ok) {
+          activeAppliedSeqRef.current = seq;
+          setActiveCall(null);
+          setCallScriptBody(null);
+          return;
+        }
+        const data = (await res.json()) as {
+          activeCall?: ActiveCallForScript | null;
+          resultCallId?: number | null;
+        };
+        if (seq < activeAppliedSeqRef.current) return;
+        activeAppliedSeqRef.current = seq;
+        const next = data.activeCall ?? null;
+        setActiveCall((prev) => mergeActiveCall(prev, next));
+        if (data.resultCallId != null) {
+          setResultCallId(data.resultCallId);
+          setPanelCollapsed(false);
+        }
+        if (!next) setCallScriptBody(null);
         return;
       }
-      const data = (await res.json()) as {
-        activeCall?: ActiveCallForScript | null;
-        resultCallId?: number | null;
-      };
-      if (seq !== activeFetchSeqRef.current) return;
-      const next = data.activeCall ?? null;
+      const res = await fetch("/api/api4com/calls/active");
+      if (seq < activeAppliedSeqRef.current) return;
+      if (!res.ok) return;
+      const data = (await res.json()) as { items: ActiveCallForScript[] };
+      if (seq < activeAppliedSeqRef.current) return;
+      activeAppliedSeqRef.current = seq;
+      const next = data.items?.[0] ?? null;
       setActiveCall((prev) => mergeActiveCall(prev, next));
-      if (data.resultCallId != null) {
-        setResultCallId(data.resultCallId);
-        setPanelCollapsed(false);
-      }
       if (!next) setCallScriptBody(null);
-      return;
+    } finally {
+      activeFetchInFlightRef.current = false;
     }
-    const res = await fetch("/api/api4com/calls/active");
-    if (seq !== activeFetchSeqRef.current) return;
-    if (!res.ok) return;
-    const data = (await res.json()) as { items: ActiveCallForScript[] };
-    if (seq !== activeFetchSeqRef.current) return;
-    const next = data.items?.[0] ?? null;
-    setActiveCall((prev) => mergeActiveCall(prev, next));
-    if (!next) setCallScriptBody(null);
   }, [canDial, pathname]);
 
   useEffect(() => {

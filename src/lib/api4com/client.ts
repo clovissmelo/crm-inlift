@@ -75,6 +75,8 @@ export type Api4comListedCall = {
   id?: string;
   started_at?: string;
   ended_at?: string;
+  answered_at?: string;
+  answeredAt?: string;
   from?: string;
   to?: string;
   duration?: number;
