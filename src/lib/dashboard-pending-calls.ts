@@ -103,7 +103,7 @@ export async function loadDashboardPendingCalls(
       COALESCE(cl.trade_name, cl.legal_name, 'Cliente') AS company_name,
       cl.city,
       cl.uf,
-      COALESCE(bdr.name, u.name) AS bdr_name,
+      COALESCE(u.name, bdr.name) AS bdr_name,
       p.name AS product_name,
       cl.lead_qualification
     FROM api4com_calls c

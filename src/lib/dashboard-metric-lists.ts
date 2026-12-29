@@ -93,7 +93,7 @@ const APPROACH_SELECT = `
   COALESCE(c.trade_name, c.legal_name, 'Cliente') AS company_name,
   c.city,
   c.uf,
-  COALESCE(bdr.name, u.name) AS bdr_name,
+  COALESCE(u.name, bdr.name) AS bdr_name,
   p.name AS product_name,
   c.lead_qualification,
   COALESCE(a.contact_outcome_name_snapshot, co.name, a.contacted_person_name) AS contact_name,

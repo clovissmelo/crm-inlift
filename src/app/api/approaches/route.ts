@@ -24,6 +24,7 @@ import { setContactAsPrimaryPhone } from "@/lib/contacts";
 import { isOutdatedPhoneSlug } from "@/lib/attendance/outdated-phone";
 import { ensureOutdatedPhoneSchema, markDialedPhoneOutdated } from "@/lib/attendance/ensure-outdated-phone";
 import { evaluateProspeccaoQueueAfterAttempt } from "@/lib/call-strategy/queue-eval";
+import { isManagerOrAdmin } from "@/lib/warm-screen/api-auth";
 
 export async function POST(request: Request) {
   const user = await requireApiUser();
@@ -37,8 +38,21 @@ export async function POST(request: Request) {
 
   const data = parsed.data;
   const registrationStatus = data.registration_status ?? "final";
+  let approachUserId = user.id;
 
   if (data.api4com_call_row_id) {
+    const callOwner = await get<{ user_id: number }>(
+      "SELECT user_id FROM api4com_calls WHERE id = @id",
+      { id: data.api4com_call_row_id }
+    );
+    if (!callOwner) {
+      return Response.json({ error: "Ligação não encontrada." }, { status: 404 });
+    }
+    if (callOwner.user_id !== user.id && !isManagerOrAdmin(user)) {
+      return Response.json({ error: "Sem permissão para registrar esta ligação." }, { status: 403 });
+    }
+    approachUserId = callOwner.user_id;
+
     const dup = await get<{ id: number }>(
       "SELECT id FROM approaches WHERE api4com_call_row_id = @callRowId LIMIT 1",
       { callRowId: data.api4com_call_row_id }
@@ -161,7 +175,7 @@ export async function POST(request: Request) {
       client_id: data.client_id,
       contact_id: data.contact_id,
       product_id: data.product_id,
-      user_id: user.id,
+      user_id: approachUserId,
       channel: data.channel,
       occurred_at: data.occurred_at,
       result_type_id: data.result_type_id,
@@ -221,7 +235,7 @@ export async function POST(request: Request) {
       await recordDialAttemptFromApproach({
         approachId,
         clientId: data.client_id,
-        userId: user.id,
+        userId: approachUserId,
         contactId: data.contact_id,
         productId: data.product_id,
         api4comCallRowId: data.api4com_call_row_id,
