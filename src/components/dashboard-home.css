@@ -83,6 +83,28 @@
   letter-spacing: -0.02em;
 }
 
+.dash-kpi-value-btn {
+  display: inline-block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.dash-kpi-value-btn:hover,
+.dash-kpi-value-btn:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.dash-kpi-value-btn:focus-visible {
+  outline: 2px solid #4da6ff;
+  outline-offset: 3px;
+  border-radius: 0.2rem;
+}
+
 .dash-kpi-value-tone-blue {
   color: #4da6ff;
 }
@@ -534,4 +556,117 @@
 
 .dash-bdr-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+.cadastro-modal-root:has(.dash-metric-list-panel) {
+  z-index: 600;
+}
+
+@media (min-width: 901px) {
+  .cadastro-modal-root:has(.dash-metric-list-panel) {
+    padding-left: calc(var(--app-sidebar-width, 260px) + 1rem);
+  }
+}
+
+.cadastro-modal-panel.dash-metric-list-panel {
+  width: min(1180px, 100%);
+  max-height: min(92vh, 920px);
+}
+
+.dash-metric-list-table th,
+.dash-metric-list-table td {
+  padding: 0.55rem 0.6rem;
+}
+
+.dash-metric-list-empty,
+.dash-metric-list-note {
+  margin: 0 0 0.75rem;
+}
+
+.dash-metric-list-table-wrap {
+  max-height: min(68vh, 640px);
+  overflow: auto;
+}
+
+.dash-metric-list-table th,
+.dash-metric-list-table td {
+  white-space: nowrap;
+}
+
+.dash-metric-list-table td:last-child,
+.dash-metric-list-table th:last-child {
+  white-space: normal;
+  min-width: 12rem;
+}
+
+.dash-metric-list-table a {
+  color: #4da6ff;
+  text-decoration: none;
+}
+
+.dash-metric-list-table a:hover {
+  text-decoration: underline;
+}
+
+.dash-metric-list-cards {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  gap: 0.75rem;
+}
+
+.dash-metric-list-card {
+  padding: 0.85rem 0.95rem;
+  border: 1px solid #2d3643;
+  border-radius: 0.65rem;
+  background: #161b22;
+}
+
+.dash-metric-list-card-time {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.dash-metric-list-card-company {
+  margin: 0.25rem 0 0.65rem;
+  font-weight: 600;
+}
+
+.dash-metric-list-card a {
+  color: #4da6ff;
+  text-decoration: none;
+}
+
+.dash-metric-list-card dl {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.dash-metric-list-card dl > div {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.dash-metric-list-card dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.dash-metric-list-card dd {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 820px) {
+  .dash-metric-list-table-wrap {
+    display: none;
+  }
+
+  .dash-metric-list-cards {
+    display: grid;
+  }
 }

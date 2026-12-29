@@ -10,6 +10,12 @@ import { buildDashboardWhatsAppMessage } from "@/lib/dashboard-whatsapp-message"
 import { LeadQualificationIcon } from "@/components/lead-qualification-picker";
 import { LEAD_QUALIFICATION_LABELS, LEAD_QUALIFICATION_ORDER } from "@/lib/lead-qualification";
 import { DashboardAnalytics } from "@/components/dashboard-analytics";
+import { DashboardMetricListModal } from "@/components/dashboard-metric-list-modal";
+import {
+  DASHBOARD_METRIC_TITLES,
+  type DashboardMetricKey
+} from "@/lib/dashboard-metric-list-format";
+import type { DashboardMetricListPayload } from "@/lib/dashboard-metric-lists";
 import type { Product, User } from "@/lib/types";
 import "./dashboard-home.css";
 
@@ -65,17 +71,26 @@ export function DashboardView({
   const [loading, setLoading] = useState(!initialStats && !initialError);
   const [error, setError] = useState<string | null>(initialError);
   const [waShareText, setWaShareText] = useState<string | null>(null);
+  const [listMetric, setListMetric] = useState<DashboardMetricKey | null>(null);
+  const [listPayload, setListPayload] = useState<DashboardMetricListPayload | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
   const skipInitialFetch = useRef(Boolean(initialStats || initialError));
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const filterParams = useCallback(() => {
     const params = new URLSearchParams();
     if (productId) params.set("product_id", productId);
     if (bdrUserId) params.set("bdr_user_id", bdrUserId);
     if (leadQualification) params.set("lead_qualification", leadQualification);
     if (callOrigin) params.set("call_origin", callOrigin);
     params.set("period", period);
+    return params;
+  }, [productId, bdrUserId, period, leadQualification, callOrigin]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const params = filterParams();
     try {
       const res = await fetch(`/api/dashboard/stats?${params.toString()}`, { credentials: "same-origin" });
       const payload = (await res.json().catch(() => ({}))) as DashboardStatsPayload & { error?: string };
@@ -93,7 +108,7 @@ export function DashboardView({
       setError("Falha de rede ao carregar indicadores.");
     }
     setLoading(false);
-  }, [productId, bdrUserId, period, leadQualification, callOrigin]);
+  }, [filterParams]);
 
   useEffect(() => {
     if (skipInitialFetch.current) {
@@ -102,6 +117,44 @@ export function DashboardView({
     }
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setListMetric(null);
+    setListPayload(null);
+    setListError(null);
+  }, [productId, bdrUserId, period, leadQualification, callOrigin]);
+
+  const openMetricList = useCallback(
+    async (metric: DashboardMetricKey) => {
+      setListMetric(metric);
+      setListPayload(null);
+      setListError(null);
+      setListLoading(true);
+      const params = filterParams();
+      params.set("metric", metric);
+      try {
+        const res = await fetch(`/api/dashboard/metric-lists?${params.toString()}`, { credentials: "same-origin" });
+        const payload = (await res.json().catch(() => ({}))) as DashboardMetricListPayload & { error?: string };
+        if (!res.ok) {
+          setListError(payload.error ?? `Não foi possível carregar a lista (HTTP ${res.status}).`);
+          setListLoading(false);
+          return;
+        }
+        setListPayload(payload);
+      } catch {
+        setListError("Falha de rede ao carregar a lista.");
+      }
+      setListLoading(false);
+    },
+    [filterParams]
+  );
+
+  const closeMetricList = useCallback(() => {
+    setListMetric(null);
+    setListPayload(null);
+    setListError(null);
+    setListLoading(false);
+  }, []);
 
   const periodNote = periodFootnote(period);
 
@@ -199,7 +252,14 @@ export function DashboardView({
                   <ArrowUpRight size={16} aria-hidden />
                 </span>
               </div>
-              <p className="dash-kpi-value dash-kpi-value-tone-blue">{stats.approaches_total}</p>
+              <button
+                type="button"
+                className="dash-kpi-value dash-kpi-value-tone-blue dash-kpi-value-btn"
+                onClick={() => void openMetricList("approaches")}
+                aria-label={`Ver lista de ${DASHBOARD_METRIC_TITLES.approaches} (${stats.approaches_total})`}
+              >
+                {stats.approaches_total}
+              </button>
               <p className="dash-kpi-foot">Ligações, WhatsApp e e-mails · {periodNote}</p>
             </div>
             <div className="dash-kpi-card">
@@ -209,7 +269,14 @@ export function DashboardView({
                   <Target size={16} aria-hidden />
                 </span>
               </div>
-              <p className="dash-kpi-value dash-kpi-value-tone-white">{stats.unique_clients_attempted}</p>
+              <button
+                type="button"
+                className="dash-kpi-value dash-kpi-value-tone-white dash-kpi-value-btn"
+                onClick={() => void openMetricList("unique_clients")}
+                aria-label={`Ver lista de ${DASHBOARD_METRIC_TITLES.unique_clients} (${stats.unique_clients_attempted})`}
+              >
+                {stats.unique_clients_attempted}
+              </button>
               <p className="dash-kpi-foot">Clientes únicos · {periodNote}</p>
             </div>
             <div className="dash-kpi-card">
@@ -219,7 +286,14 @@ export function DashboardView({
                   <UserCheck size={16} aria-hidden />
                 </span>
               </div>
-              <p className="dash-kpi-value dash-kpi-value-tone-teal">{stats.decision_maker_contacts}</p>
+              <button
+                type="button"
+                className="dash-kpi-value dash-kpi-value-tone-teal dash-kpi-value-btn"
+                onClick={() => void openMetricList("decision_makers")}
+                aria-label={`Ver lista de ${DASHBOARD_METRIC_TITLES.decision_makers} (${stats.decision_maker_contacts})`}
+              >
+                {stats.decision_maker_contacts}
+              </button>
               <p className="dash-kpi-foot">Com decisor confirmado · {periodNote}</p>
             </div>
             <div className="dash-kpi-card">
@@ -229,7 +303,14 @@ export function DashboardView({
                   <Calendar size={16} aria-hidden />
                 </span>
               </div>
-              <p className="dash-kpi-value dash-kpi-value-tone-orange">{stats.meetings_scheduled}</p>
+              <button
+                type="button"
+                className="dash-kpi-value dash-kpi-value-tone-orange dash-kpi-value-btn"
+                onClick={() => void openMetricList("meetings")}
+                aria-label={`Ver lista de ${DASHBOARD_METRIC_TITLES.meetings} (${stats.meetings_scheduled})`}
+              >
+                {stats.meetings_scheduled}
+              </button>
               <p className="dash-kpi-foot">Agendadas · {periodNote}</p>
             </div>
           </div>
@@ -341,6 +422,15 @@ export function DashboardView({
         title="Fechamento comercial"
         text={waShareText ?? ""}
         onClose={() => setWaShareText(null)}
+      />
+
+      <DashboardMetricListModal
+        open={listMetric != null}
+        loading={listLoading}
+        error={listError}
+        payload={listPayload}
+        fallbackTitle={listMetric ? DASHBOARD_METRIC_TITLES[listMetric] : "Lista do indicador"}
+        onClose={closeMetricList}
       />
     </div>
   );

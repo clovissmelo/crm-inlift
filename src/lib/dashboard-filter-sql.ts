@@ -58,6 +58,12 @@ export function buildDashboardFilters(input: DashboardStatsFilters = {}): BuiltD
   }
   if (leadQual) {
     clientFilter += " AND c.lead_qualification = @leadQualification";
+    // Abordagens e tentativas já fazem JOIN em clients (alias c).
+    approachFilter += " AND c.lead_qualification = @leadQualification";
+    meetingFilter +=
+      " AND EXISTS (SELECT 1 FROM clients cq WHERE cq.id = m.client_id AND cq.lead_qualification = @leadQualification)";
+    dialAttemptFilter +=
+      " AND EXISTS (SELECT 1 FROM clients cq WHERE cq.id = p.client_id AND cq.lead_qualification = @leadQualification)";
     params.leadQualification = leadQual;
   }
   if (range.from) {
