@@ -50,9 +50,15 @@ export async function persistCallTechnicalResult(callId: number) {
     row.answered_at = answeredAtFromScript;
   }
 
-  // Duração zero só desfaz atendimento quando o roteiro não registrou conversa.
-  // A duração de parede do desligamento local inclui o tempo chamando e não entra aqui.
-  const zeroDuration = row.ended_at != null && Number(row.duration_seconds) === 0 && !scriptProvesAnswer;
+  const confirmation = answerConfirmationFromMetadata(row.metadata_json);
+  // Duração zero só desfaz atendimento quando o roteiro não registrou conversa
+  // e a BDR ainda não confirmou o atendimento. A duração de parede do desligamento
+  // local inclui o tempo chamando e não entra aqui.
+  const zeroDuration =
+    row.ended_at != null &&
+    Number(row.duration_seconds) === 0 &&
+    !scriptProvesAnswer &&
+    confirmation !== "answered";
   if (zeroDuration && row.answered_at) {
     await run(
       `
@@ -66,7 +72,6 @@ export async function persistCallTechnicalResult(callId: number) {
   }
 
   const answeredAt = zeroDuration ? null : row.answered_at;
-  const confirmation = answerConfirmationFromMetadata(row.metadata_json);
   const answerUnconfirmed =
     Boolean(row.ended_at) &&
     !answeredAt &&

@@ -13,6 +13,7 @@ import { assertApi4comExtensionLinkedToToken } from "@/lib/api4com/extension-acc
 import { normalizeApi4comCalledNumber, normalizeApi4comExtension, toApi4comCalledE164 } from "@/lib/api4com/phone";
 import { normalizeCallScriptLog, type CallScriptLogEntry } from "@/lib/call-script-log";
 import {
+  answerConfirmationFromMetadata,
   conversationDurationSeconds,
   listedCallWasAnswered,
   resolveHangupAnswer
@@ -144,12 +145,27 @@ export type Api4comCallRow = {
   created_at: string;
 };
 
+function scriptLogMayAdvance(row: {
+  status: string;
+  answered_at: string | Date | null;
+  metadata_json?: string | null;
+}): boolean {
+  if (row.answered_at) return true;
+  if (row.status === "in_progress") return true;
+  return answerConfirmationFromMetadata(row.metadata_json) === "answered";
+}
+
 export async function appendCallScriptLog(callId: number, userId: number, entry: Omit<CallScriptLogEntry, "at">) {
   await initDb();
   const sql = getSqlClient();
   return sql.begin(async (tx) => {
-    const rows = await tx<{ script_flow_log: unknown; status: string; answered_at: string | Date | null }[]>`
-      SELECT script_flow_log, status, answered_at FROM api4com_calls
+    const rows = await tx<{
+      script_flow_log: unknown;
+      status: string;
+      answered_at: string | Date | null;
+      metadata_json: string | null;
+    }[]>`
+      SELECT script_flow_log, status, answered_at, metadata_json FROM api4com_calls
       WHERE id = ${callId} AND user_id = ${userId}
       FOR UPDATE
     `;
@@ -158,7 +174,7 @@ export async function appendCallScriptLog(callId: number, userId: number, entry:
     if (!["initiating", "ringing", "in_progress"].includes(row.status)) {
       throw new Error("O roteiro só pode ser atualizado enquanto a ligação estiver ativa.");
     }
-    if (!row.answered_at && row.status !== "in_progress") {
+    if (!scriptLogMayAdvance(row)) {
       throw new Error("O roteiro só pode avançar depois que a ligação for atendida.");
     }
     const prev = normalizeCallScriptLog(row.script_flow_log);
@@ -180,9 +196,9 @@ export async function appendCallScriptLog(callId: number, userId: number, entry:
 }
 
 export async function replaceCallScriptLog(callId: number, userId: number, log: CallScriptLogEntry[]) {
-  const row = await get<{ status: string; answered_at: string | null }>(
+  const row = await get<{ status: string; answered_at: string | null; metadata_json: string | null }>(
     `
-      SELECT status, answered_at FROM api4com_calls
+      SELECT status, answered_at, metadata_json FROM api4com_calls
       WHERE id = @id AND user_id = @userId
     `,
     { callId, userId }
@@ -191,7 +207,7 @@ export async function replaceCallScriptLog(callId: number, userId: number, log: 
   if (!["initiating", "ringing", "in_progress"].includes(row.status)) {
     throw new Error("O roteiro só pode ser atualizado enquanto a ligação estiver ativa.");
   }
-  if (!row.answered_at && row.status !== "in_progress") {
+  if (!scriptLogMayAdvance(row)) {
     throw new Error("O roteiro só pode avançar depois que a ligação for atendida.");
   }
   const normalized = normalizeCallScriptLog(log);
@@ -479,7 +495,9 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
     Boolean(fresh.answered_at) ||
     fresh.status === "in_progress" ||
     Boolean(row.answered_at) ||
-    row.status === "in_progress";
+    row.status === "in_progress" ||
+    answerConfirmationFromMetadata(fresh.metadata_json) === "answered" ||
+    answerConfirmationFromMetadata(row.metadata_json) === "answered";
 
   if (!fresh.ended_at && !reconciled) {
     await run(
@@ -1268,6 +1286,11 @@ export async function processApi4comWebhook(payload: Api4comWebhookPayload, webh
     });
     answered = resolved.answeredAt;
     clearAnswered = resolved.clearAnswered;
+    // Sim da BDR durante a ligação: o desligamento segue atendido, mesmo se a telefonia atrasar ou zerar a duração.
+    if (answerConfirmationFromMetadata(callRow.metadata_json) === "answered") {
+      clearAnswered = false;
+      answered = answered ?? storedAnswered ?? started ?? new Date().toISOString();
+    }
   }
 
   let status = callRow.status;
