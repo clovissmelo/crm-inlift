@@ -190,6 +190,15 @@ export async function markLeadContactPhoneVerified(clientId: number, contactId: 
   );
 }
 
+export async function applyApproachNextAction(
+  clientId: number,
+  approachId: number,
+  userId: number,
+  action: NextActionInput
+) {
+  await handleNextAction(clientId, approachId, userId, action);
+}
+
 async function handleNextAction(clientId: number, approachId: number, userId: number, action: NextActionInput) {
   if (action.type === "none") return;
 

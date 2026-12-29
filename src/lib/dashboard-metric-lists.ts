@@ -13,6 +13,11 @@ import {
 import type { DashboardStatsFilters } from "@/lib/dashboard-stats-types";
 import { all, get } from "@/lib/db";
 import { ensureRecentEndedCallsCounted } from "@/lib/call-strategy/record-attempt";
+import {
+  countDashboardPendingCalls,
+  countDashboardUniqueClientsIncludingPending,
+  loadDashboardPendingCalls
+} from "@/lib/dashboard-pending-calls";
 
 export const DASHBOARD_METRIC_LIST_LIMIT = 300;
 
@@ -28,6 +33,9 @@ export type DashboardMetricListItem = {
   qualification: string;
   contact: string;
   commercial_result: string;
+  approach_id: number | null;
+  call_id: number | null;
+  complement_pending: boolean;
 };
 
 export type DashboardMetricListPayload = {
@@ -52,6 +60,8 @@ type ApproachListRow = {
   commercial_name: string | null;
   meeting_starts_at: string | Date | null;
   follow_up_at: string | Date | null;
+  api4com_call_row_id: number | null;
+  registration_status: string | null;
 };
 
 type MeetingListRow = {
@@ -67,6 +77,8 @@ type MeetingListRow = {
   contact_name: string | null;
   commercial_name: string | null;
   meeting_starts_at: string | Date | null;
+  source_approach_id: number | null;
+  api4com_call_row_id: number | null;
 };
 
 function iso(value: string | Date | null | undefined): string | null {
@@ -81,13 +93,18 @@ const APPROACH_SELECT = `
   COALESCE(c.trade_name, c.legal_name, 'Cliente') AS company_name,
   c.city,
   c.uf,
-  COALESCE(u.name, bdr.name) AS bdr_name,
+  COALESCE(bdr.name, u.name) AS bdr_name,
   p.name AS product_name,
   c.lead_qualification,
   COALESCE(a.contact_outcome_name_snapshot, co.name, a.contacted_person_name) AS contact_name,
   COALESCE(a.commercial_result_name_snapshot, rt.name) AS commercial_name,
   mt.starts_at AS meeting_starts_at,
-  fu.scheduled_at AS follow_up_at
+  fu.scheduled_at AS follow_up_at,
+  COALESCE(
+    a.api4com_call_row_id,
+    (SELECT ac.id FROM api4com_calls ac WHERE ac.approach_id = a.id ORDER BY ac.id DESC LIMIT 1)
+  ) AS api4com_call_row_id,
+  a.registration_status
 `;
 
 const APPROACH_JOINS = `
@@ -128,12 +145,56 @@ function mapApproachRow(row: ApproachListRow, idPrefix: string): DashboardMetric
     product_name: displayOrDash(row.product_name),
     qualification: formatQualificationLabel(row.lead_qualification),
     contact: displayOrDash(row.contact_name),
-    commercial_result: formatCommercialResult({
-      commercialName: row.commercial_name,
-      meetingStartsAt: iso(row.meeting_starts_at),
-      followUpAt: iso(row.follow_up_at)
-    })
+    commercial_result:
+      (row.registration_status ?? "final") === "draft"
+        ? "Complemento pendente"
+        : formatCommercialResult({
+            commercialName: row.commercial_name,
+            meetingStartsAt: iso(row.meeting_starts_at),
+            followUpAt: iso(row.follow_up_at)
+          }),
+    approach_id: Number(row.id),
+    call_id: row.api4com_call_row_id != null ? Number(row.api4com_call_row_id) : null,
+    complement_pending: (row.registration_status ?? "final") === "draft"
   };
+}
+
+function mapPendingCallRow(row: {
+  id: number;
+  occurred_at: string | Date;
+  client_id: number;
+  company_name: string;
+  city: string | null;
+  uf: string | null;
+  bdr_name: string | null;
+  product_name: string | null;
+  lead_qualification: string | null;
+}): DashboardMetricListItem {
+  const occurred = iso(row.occurred_at) ?? "";
+  return {
+    id: `pending-call-${row.id}`,
+    occurred_at: occurred,
+    occurred_at_label: formatDashboardListDateTime(occurred),
+    client_id: Number(row.client_id),
+    company_name: row.company_name,
+    city_uf: formatCityUf(row.city, row.uf),
+    bdr_name: displayOrDash(row.bdr_name),
+    product_name: displayOrDash(row.product_name),
+    qualification: formatQualificationLabel(row.lead_qualification),
+    contact: "—",
+    commercial_result: "Complemento pendente",
+    approach_id: null,
+    call_id: Number(row.id),
+    complement_pending: true
+  };
+}
+
+function mergeByOccurredAt(items: DashboardMetricListItem[]): DashboardMetricListItem[] {
+  return [...items].sort((a, b) => {
+    const byTime = b.occurred_at.localeCompare(a.occurred_at);
+    if (byTime !== 0) return byTime;
+    return b.id.localeCompare(a.id);
+  });
 }
 
 async function countApproaches(
@@ -232,7 +293,12 @@ async function loadMeetingItems(
       c.lead_qualification,
       COALESCE(a.contact_outcome_name_snapshot, co.name, a.contacted_person_name) AS contact_name,
       COALESCE(a.commercial_result_name_snapshot, rt.name, 'Reunião agendada') AS commercial_name,
-      m.starts_at AS meeting_starts_at
+      m.starts_at AS meeting_starts_at,
+      m.source_approach_id,
+      COALESCE(
+        a.api4com_call_row_id,
+        (SELECT ac.id FROM api4com_calls ac WHERE ac.approach_id = a.id ORDER BY ac.id DESC LIMIT 1)
+      ) AS api4com_call_row_id
     FROM meetings m
     JOIN clients c ON c.id = m.client_id
     LEFT JOIN approaches a ON a.id = m.source_approach_id
@@ -268,7 +334,10 @@ async function loadMeetingItems(
           commercialName: row.commercial_name,
           meetingStartsAt: iso(row.meeting_starts_at),
           followUpAt: null
-        })
+        }),
+        approach_id: row.source_approach_id != null ? Number(row.source_approach_id) : null,
+        call_id: row.api4com_call_row_id != null ? Number(row.api4com_call_row_id) : null,
+        complement_pending: false
       };
     })
   };
@@ -288,8 +357,16 @@ export async function loadDashboardMetricList(
   const title = DASHBOARD_METRIC_TITLES[metric];
 
   if (metric === "unique_clients") {
-    const { count, items } = await loadUniqueClientItems(approachFilter, params);
-    return { metric, title, count, truncated: items.length < count, items };
+    const { items } = await loadUniqueClientItems(approachFilter, params);
+    const count = await countDashboardUniqueClientsIncludingPending(approachFilter, input);
+    const pendingRows = (await loadDashboardPendingCalls(input, DASHBOARD_METRIC_LIST_LIMIT)).filter(
+      (row) => !items.some((item) => item.client_id === Number(row.client_id))
+    );
+    const merged = mergeByOccurredAt([...items, ...pendingRows.map(mapPendingCallRow)]).slice(
+      0,
+      DASHBOARD_METRIC_LIST_LIMIT
+    );
+    return { metric, title, count, truncated: merged.length < count, items: merged };
   }
 
   if (metric === "meetings") {
@@ -298,8 +375,22 @@ export async function loadDashboardMetricList(
   }
 
   const extraWhere = metric === "decision_makers" ? " AND a.spoke_with_decision_maker = true" : "";
-  const count = await countApproaches(approachFilter, extraWhere, params);
-  const items = await loadApproachItems(approachFilter, extraWhere, params, metric);
+  const approachCount = await countApproaches(approachFilter, extraWhere, params);
+  const approachItems = await loadApproachItems(approachFilter, extraWhere, params, metric);
+  if (metric === "decision_makers") {
+    return {
+      metric,
+      title,
+      count: approachCount,
+      truncated: approachItems.length < approachCount,
+      items: approachItems
+    };
+  }
+
+  const pendingCount = await countDashboardPendingCalls(input);
+  const pendingItems = (await loadDashboardPendingCalls(input, DASHBOARD_METRIC_LIST_LIMIT)).map(mapPendingCallRow);
+  const items = mergeByOccurredAt([...approachItems, ...pendingItems]).slice(0, DASHBOARD_METRIC_LIST_LIMIT);
+  const count = approachCount + pendingCount;
   return { metric, title, count, truncated: items.length < count, items };
 }
 

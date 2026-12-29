@@ -536,7 +536,11 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
   await persistCallTechnicalResult(callId);
 }
 
-export async function getCallDetailForUser(id: number, userId: number) {
+export async function getCallDetailForUser(
+  id: number,
+  userId: number,
+  options?: { allowAnyUser?: boolean }
+) {
   return get<
     Api4comCallRow & {
       client_name: string | null;
@@ -556,9 +560,9 @@ export async function getCallDetailForUser(id: number, userId: number) {
       LEFT JOIN contacts ct ON ct.id = c.contact_id
       LEFT JOIN products p ON p.id = c.product_id
       LEFT JOIN call_technical_result_types tr ON tr.id = c.technical_result_type_id
-      WHERE c.id = @id AND c.user_id = @userId
+      WHERE c.id = @id AND (@allowAnyUser OR c.user_id = @userId)
     `,
-    { id, userId }
+    { id, userId, allowAnyUser: Boolean(options?.allowAnyUser) }
   );
 }
 
@@ -957,10 +961,17 @@ export async function deferCallResult(callId: number, userId: number) {
   );
 }
 
-export async function linkCallToApproach(callId: number, userId: number, approachId: number) {
+export async function linkCallToApproach(
+  callId: number,
+  userId: number,
+  approachId: number,
+  options?: { allowAnyUser?: boolean }
+) {
   const row = await getCallById(callId);
-  if (!row || row.user_id !== userId) throw new Error("Chamada não encontrada");
+  if (!row || (!options?.allowAnyUser && row.user_id !== userId)) throw new Error("Chamada não encontrada");
+  if (row.approach_id === approachId) return;
   const sessionRoot = row.dial_session_root_id ?? row.id;
+  const ownerId = row.user_id;
   const now = nowIso();
   try {
     await run(
@@ -969,11 +980,11 @@ export async function linkCallToApproach(callId: number, userId: number, approac
           approach_id = @approachId,
           result_pending = false,
           updated_at = @now
-        WHERE user_id = @userId
+        WHERE user_id = @ownerId
           AND COALESCE(dial_session_root_id, id) = @sessionRoot
           AND approach_id IS NULL
       `,
-      { userId, sessionRoot, approachId, now }
+      { ownerId, sessionRoot, approachId, now }
     );
   } catch {
     await run(
@@ -982,9 +993,9 @@ export async function linkCallToApproach(callId: number, userId: number, approac
           approach_id = @approachId,
           result_pending = false,
           updated_at = @now
-        WHERE id = @id AND user_id = @userId
+        WHERE id = @id AND user_id = @ownerId
       `,
-      { id: callId, userId, approachId, now }
+      { id: callId, ownerId, approachId, now }
     );
   }
 }

@@ -7,7 +7,8 @@ export async function GET(_request: Request, { params }: Params) {
   const user = await requireApiUser();
   if (!user) return jsonUnauthorized();
   const { id } = await params;
-  const call = await getCallDetailForUser(Number(id), user.id);
+  const { isManagerOrAdmin } = await import("@/lib/warm-screen/api-auth");
+  const call = await getCallDetailForUser(Number(id), user.id, { allowAnyUser: isManagerOrAdmin(user) });
   if (!call) return Response.json({ error: "Não encontrado" }, { status: 404 });
   return Response.json({ call });
 }

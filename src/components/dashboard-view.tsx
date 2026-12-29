@@ -430,7 +430,12 @@ export function DashboardView({
         error={listError}
         payload={listPayload}
         fallbackTitle={listMetric ? DASHBOARD_METRIC_TITLES[listMetric] : "Lista do indicador"}
+        products={products}
         onClose={closeMetricList}
+        onComplementSaved={() => {
+          if (listMetric) void openMetricList(listMetric);
+          void load();
+        }}
       />
     </div>
   );
