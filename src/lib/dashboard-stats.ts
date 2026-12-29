@@ -9,6 +9,7 @@ import {
 } from "@/lib/datetime";
 import { getOpportunityDashboardMetrics } from "@/lib/opportunity-pipeline";
 import { ensureRecentEndedCallsCounted } from "@/lib/call-strategy/record-attempt";
+import { countDashboardPendingComplements } from "@/lib/dashboard-metric-lists";
 import {
   countDashboardPendingCalls,
   countDashboardUniqueClientsIncludingPending
@@ -628,6 +629,7 @@ export async function loadDashboardStats(input: DashboardStatsFilters = {}): Pro
   }
 
   const pendingApproachCalls = await countDashboardPendingCalls(input);
+  const pendingComplements = await countDashboardPendingComplements(input);
   const approachesTotal = byChannel.reduce((sum, r) => sum + Number(r.count), 0) + pendingApproachCalls;
   const uniqueClientsIncludingPending = await countDashboardUniqueClientsIncludingPending(approachFilter, input);
 
@@ -728,6 +730,7 @@ export async function loadDashboardStats(input: DashboardStatsFilters = {}): Pro
     proposals_sent: oppMetrics.proposals_sent,
     deals_converted: oppMetrics.deals_converted,
     approaches_total: approachesTotal,
+    pending_complements: pendingComplements,
     returns_overdue: Number(returnsOverdueRow?.count ?? 0),
     returns_today: Number(returnsTodayRow?.count ?? 0),
     meetings_today: Number(meetingsTodayRow?.count ?? 0),

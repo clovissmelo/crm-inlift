@@ -72,6 +72,7 @@ export function DashboardView({
   const [error, setError] = useState<string | null>(initialError);
   const [waShareText, setWaShareText] = useState<string | null>(null);
   const [listMetric, setListMetric] = useState<DashboardMetricKey | null>(null);
+  const [listInitialCommercialResult, setListInitialCommercialResult] = useState("");
   const [listPayload, setListPayload] = useState<DashboardMetricListPayload | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -120,13 +121,15 @@ export function DashboardView({
 
   useEffect(() => {
     setListMetric(null);
+    setListInitialCommercialResult("");
     setListPayload(null);
     setListError(null);
   }, [productId, bdrUserId, period, leadQualification, callOrigin]);
 
   const openMetricList = useCallback(
-    async (metric: DashboardMetricKey) => {
+    async (metric: DashboardMetricKey, commercialResult = "") => {
       setListMetric(metric);
+      setListInitialCommercialResult(commercialResult);
       setListPayload(null);
       setListError(null);
       setListLoading(true);
@@ -151,6 +154,7 @@ export function DashboardView({
 
   const closeMetricList = useCallback(() => {
     setListMetric(null);
+    setListInitialCommercialResult("");
     setListPayload(null);
     setListError(null);
     setListLoading(false);
@@ -326,7 +330,7 @@ export function DashboardView({
               <p className="dash-panel-sub" style={{ marginTop: 0 }}>
                 Estoque atual · não muda com o período
               </p>
-              <div className="dash-base-row dash-base-row-compact">
+              <div className="dash-base-row">
                 <div className="dash-base-stat">
                   <strong>{stats.clients_available_for_contact}</strong>
                   <span>Clientes disponíveis para contato</span>
@@ -334,6 +338,22 @@ export function DashboardView({
                 <div className="dash-base-stat">
                   <strong>{stats.pending_returns}</strong>
                   <span>Clientes para retorno</span>
+                </div>
+                <div className="dash-base-stat">
+                  {(stats.pending_complements ?? 0) >= 1 ? (
+                    <button
+                      type="button"
+                      className="dash-base-stat-value-btn"
+                      onClick={() => void openMetricList("approaches", "Complemento pendente")}
+                      aria-label={`Ver Abordagens realizadas com complemento pendente (${stats.pending_complements})`}
+                    >
+                      {stats.pending_complements}
+                    </button>
+                  ) : (
+                    <strong>{stats.pending_complements ?? 0}</strong>
+                  )}
+                  <span>Complemento pendente</span>
+                  <span className="dash-base-stat-note">Ligações sem complemento · {periodNote}</span>
                 </div>
               </div>
               {allProductsSelected && productsBreakdown.length > 0 ? (
@@ -432,8 +452,9 @@ export function DashboardView({
         fallbackTitle={listMetric ? DASHBOARD_METRIC_TITLES[listMetric] : "Lista do indicador"}
         products={products}
         onClose={closeMetricList}
+        initialCommercialResult={listInitialCommercialResult}
         onComplementSaved={() => {
-          if (listMetric) void openMetricList(listMetric);
+          if (listMetric) void openMetricList(listMetric, listInitialCommercialResult);
           void load();
         }}
       />

@@ -122,11 +122,6 @@
   color: #2dd4bf;
 }
 
-.dash-base-row-compact {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 0.75rem;
-}
-
 .dash-products-panel {
   margin-top: 1rem;
   padding: 0.85rem 0.95rem;
@@ -404,6 +399,8 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.65rem;
+  margin-top: 0.75rem;
+  align-items: stretch;
 }
 
 @media (max-width: 800px) {
@@ -413,22 +410,57 @@
 }
 
 .dash-base-stat {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
   padding: 0.85rem 1rem;
   border-radius: 0.5rem;
   border: 1px solid #2d3643;
   background: rgba(0, 0, 0, 0.18);
 }
 
-.dash-base-stat strong {
+.dash-base-stat strong,
+.dash-base-stat-value-btn {
   display: block;
   font-size: 1.75rem;
   font-weight: 700;
   margin-bottom: 0.35rem;
+  line-height: 1.1;
+}
+
+.dash-base-stat-value-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.dash-base-stat-value-btn:hover,
+.dash-base-stat-value-btn:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.dash-base-stat-value-btn:focus-visible {
+  outline: 2px solid #4da6ff;
+  outline-offset: 3px;
+  border-radius: 0.2rem;
 }
 
 .dash-base-stat span {
   font-size: 0.75rem;
   color: var(--muted);
+  line-height: 1.35;
+}
+
+.dash-base-stat-note {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.6875rem;
+  color: #6b7280;
   line-height: 1.35;
 }
 

@@ -62,6 +62,7 @@ export type DashboardStatsPayload = {
   proposals_sent: number;
   deals_converted: number;
   approaches_total: number;
+  pending_complements: number;
   returns_overdue: number;
   returns_today: number;
   meetings_today: number;
