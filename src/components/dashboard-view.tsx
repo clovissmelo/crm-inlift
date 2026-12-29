@@ -73,6 +73,7 @@ export function DashboardView({
   const [waShareText, setWaShareText] = useState<string | null>(null);
   const [listMetric, setListMetric] = useState<DashboardMetricKey | null>(null);
   const [listInitialCommercialResult, setListInitialCommercialResult] = useState("");
+  const [listAllDates, setListAllDates] = useState(false);
   const [listPayload, setListPayload] = useState<DashboardMetricListPayload | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -122,18 +123,21 @@ export function DashboardView({
   useEffect(() => {
     setListMetric(null);
     setListInitialCommercialResult("");
+    setListAllDates(false);
     setListPayload(null);
     setListError(null);
   }, [productId, bdrUserId, period, leadQualification, callOrigin]);
 
   const openMetricList = useCallback(
-    async (metric: DashboardMetricKey, commercialResult = "") => {
+    async (metric: DashboardMetricKey, commercialResult = "", allDates = false) => {
       setListMetric(metric);
       setListInitialCommercialResult(commercialResult);
+      setListAllDates(allDates);
       setListPayload(null);
       setListError(null);
       setListLoading(true);
       const params = filterParams();
+      if (allDates) params.set("period", "all");
       params.set("metric", metric);
       try {
         const res = await fetch(`/api/dashboard/metric-lists?${params.toString()}`, { credentials: "same-origin" });
@@ -155,6 +159,7 @@ export function DashboardView({
   const closeMetricList = useCallback(() => {
     setListMetric(null);
     setListInitialCommercialResult("");
+    setListAllDates(false);
     setListPayload(null);
     setListError(null);
     setListLoading(false);
@@ -324,7 +329,7 @@ export function DashboardView({
               <div className="dash-panel-head">
                 <h2>Base para trabalhar</h2>
                 <Link className="dash-panel-link" href="/prospeccao">
-                  Ir para prospecção →
+                  Leads para contato
                 </Link>
               </div>
               <p className="dash-panel-sub" style={{ marginTop: 0 }}>
@@ -344,7 +349,7 @@ export function DashboardView({
                     <button
                       type="button"
                       className="dash-base-stat-value-btn"
-                      onClick={() => void openMetricList("approaches", "Complemento pendente")}
+                      onClick={() => void openMetricList("approaches", "Complemento pendente", true)}
                       aria-label={`Ver Abordagens realizadas com complemento pendente (${stats.pending_complements})`}
                     >
                       {stats.pending_complements}
@@ -353,7 +358,6 @@ export function DashboardView({
                     <strong>{stats.pending_complements ?? 0}</strong>
                   )}
                   <span>Complemento pendente</span>
-                  <span className="dash-base-stat-note">Ligações sem complemento · {periodNote}</span>
                 </div>
               </div>
               {allProductsSelected && productsBreakdown.length > 0 ? (
@@ -454,7 +458,7 @@ export function DashboardView({
         onClose={closeMetricList}
         initialCommercialResult={listInitialCommercialResult}
         onComplementSaved={() => {
-          if (listMetric) void openMetricList(listMetric, listInitialCommercialResult);
+          if (listMetric) void openMetricList(listMetric, listInitialCommercialResult, listAllDates);
           void load();
         }}
       />
