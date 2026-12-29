@@ -218,11 +218,12 @@ async function countApproaches(
   return Number(row?.count ?? 0);
 }
 
-/** Rascunhos + ligações sem complemento, com os mesmos filtros da lista de Abordagens realizadas. */
+/** Rascunhos + ligações sem complemento. Ignora o período; demais filtros do dashboard continuam valendo. */
 export async function countDashboardPendingComplements(input: DashboardStatsFilters = {}): Promise<number> {
-  const { approachFilter, params } = buildDashboardFilters(input);
+  const filters = { ...input, period: "all" as const };
+  const { approachFilter, params } = buildDashboardFilters(filters);
   const draftCount = await countApproaches(approachFilter, " AND a.registration_status = 'draft'", params);
-  const pendingCallCount = await countDashboardPendingCalls(input);
+  const pendingCallCount = await countDashboardPendingCalls(filters);
   return draftCount + pendingCallCount;
 }
 
