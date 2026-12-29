@@ -653,6 +653,18 @@
   min-width: 11rem;
 }
 
+.dash-metric-list-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--warning, #e6a700);
+  font-weight: 600;
+}
+
+.dash-metric-list-pending svg {
+  flex-shrink: 0;
+}
+
 .dash-metric-list-edit {
   width: 2.25rem;
   padding-left: 0.25rem;

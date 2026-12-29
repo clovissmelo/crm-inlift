@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Pencil } from "lucide-react";
+import { AlertTriangle, Pencil } from "lucide-react";
 import { Api4comCallResultModal } from "@/components/api4com-call-result-modal";
 import { CadastroModal } from "@/components/cadastro-ui";
 import { FilterBar, FilterBarButton, FilterInput, FilterSelect } from "@/components/filter-bar";
+import { LeadQualificationBadge } from "@/components/lead-qualification-picker";
 import type { DashboardMetricListItem, DashboardMetricListPayload } from "@/lib/dashboard-metric-lists";
 import { LEAD_QUALIFICATION_LABELS, LEAD_QUALIFICATION_ORDER } from "@/lib/lead-qualification";
 import type { Product } from "@/lib/types";
@@ -55,6 +56,16 @@ function matchesFilter(item: DashboardMetricListItem, filters: ListFilters) {
 
 function hasActiveFilters(filters: ListFilters) {
   return Object.values(filters).some((value) => value.trim() !== "");
+}
+
+function CommercialResultCell({ item }: { item: DashboardMetricListItem }) {
+  if (!item.complement_pending) return item.commercial_result;
+  return (
+    <span className="dash-metric-list-pending">
+      <AlertTriangle size={14} strokeWidth={2.25} aria-hidden />
+      {item.commercial_result}
+    </span>
+  );
 }
 
 export function DashboardMetricListModal({
@@ -234,9 +245,13 @@ export function DashboardMetricListModal({
                         <td>{item.city_uf}</td>
                         <td>{item.bdr_name}</td>
                         <td>{item.product_name}</td>
-                        <td>{item.qualification}</td>
+                        <td>
+                          <LeadQualificationBadge value={item.lead_qualification} />
+                        </td>
                         <td>{item.contact}</td>
-                        <td>{item.commercial_result}</td>
+                        <td>
+                          <CommercialResultCell item={item} />
+                        </td>
                         <td className="dash-metric-list-edit">
                           {canOpenComplement(item) ? (
                             <button
@@ -277,7 +292,9 @@ export function DashboardMetricListModal({
                       </div>
                       <div>
                         <dt>Qualificação</dt>
-                        <dd>{item.qualification}</dd>
+                        <dd>
+                          <LeadQualificationBadge value={item.lead_qualification} />
+                        </dd>
                       </div>
                       <div>
                         <dt>Contato</dt>
@@ -285,7 +302,9 @@ export function DashboardMetricListModal({
                       </div>
                       <div>
                         <dt>Resultado Comercial</dt>
-                        <dd>{item.commercial_result}</dd>
+                        <dd>
+                          <CommercialResultCell item={item} />
+                        </dd>
                       </div>
                     </dl>
                     {canOpenComplement(item) ? (

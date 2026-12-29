@@ -12,6 +12,7 @@ import {
 } from "@/lib/dashboard-metric-list-format";
 import type { DashboardStatsFilters } from "@/lib/dashboard-stats-types";
 import { all, get } from "@/lib/db";
+import { parseLeadQualification, type LeadQualification } from "@/lib/lead-qualification";
 import { ensureRecentEndedCallsCounted } from "@/lib/call-strategy/record-attempt";
 import {
   countDashboardPendingCalls,
@@ -31,6 +32,7 @@ export type DashboardMetricListItem = {
   bdr_name: string;
   product_name: string;
   qualification: string;
+  lead_qualification: LeadQualification;
   contact: string;
   commercial_result: string;
   approach_id: number | null;
@@ -144,6 +146,7 @@ function mapApproachRow(row: ApproachListRow, idPrefix: string): DashboardMetric
     bdr_name: displayOrDash(row.bdr_name),
     product_name: displayOrDash(row.product_name),
     qualification: formatQualificationLabel(row.lead_qualification),
+    lead_qualification: parseLeadQualification(row.lead_qualification),
     contact: displayOrDash(row.contact_name),
     commercial_result:
       (row.registration_status ?? "final") === "draft"
@@ -181,6 +184,7 @@ function mapPendingCallRow(row: {
     bdr_name: displayOrDash(row.bdr_name),
     product_name: displayOrDash(row.product_name),
     qualification: formatQualificationLabel(row.lead_qualification),
+    lead_qualification: parseLeadQualification(row.lead_qualification),
     contact: "—",
     commercial_result: "Complemento pendente",
     approach_id: null,
@@ -337,6 +341,7 @@ async function loadMeetingItems(
         bdr_name: displayOrDash(row.bdr_name),
         product_name: displayOrDash(row.product_name),
         qualification: formatQualificationLabel(row.lead_qualification),
+        lead_qualification: parseLeadQualification(row.lead_qualification),
         contact: displayOrDash(row.contact_name),
         commercial_result: formatCommercialResult({
           commercialName: row.commercial_name,
