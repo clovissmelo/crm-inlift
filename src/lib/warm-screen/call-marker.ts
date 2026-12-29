@@ -78,6 +78,14 @@ export function mergeApi4comWebhookMetadata(
     merged.warm_screen_item_id = warmItemId;
     mergedNested.warm_screen_item_id = warmItemId;
   }
+  const answerConfirmation =
+    (typeof prev.crm_answer_confirmation === "string" && prev.crm_answer_confirmation.trim()) ||
+    (typeof prevNested.crm_answer_confirmation === "string" && prevNested.crm_answer_confirmation.trim()) ||
+    null;
+  if (answerConfirmation) {
+    merged.crm_answer_confirmation = answerConfirmation;
+    mergedNested.crm_answer_confirmation = answerConfirmation;
+  }
   merged.metadata = mergedNested;
   return JSON.stringify(merged);
 }

@@ -387,3 +387,34 @@
   font-size: 1rem;
   text-align: left;
 }
+
+.call-script-answer-confirm {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border, #2d3643);
+}
+
+.call-script-answer-confirm-q {
+  margin: 0 0 0.65rem;
+  font-weight: 600;
+  font-size: 0.975rem;
+}
+
+.call-script-answer-confirm-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.call-script-answer-confirm-actions .btn {
+  flex: 1 1 0;
+}
+
+.call-script-answer-confirm-error,
+.call-script-answer-wait {
+  margin: 0.65rem 0 0;
+  font-size: 0.875rem;
+}
+
+.call-script-answer-confirm-error {
+  color: var(--danger, #fca5a5);
+}

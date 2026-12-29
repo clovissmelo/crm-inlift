@@ -17,7 +17,7 @@ export function callRequiresComplementRegistration(input: {
   return false;
 }
 
-/** Roteiro só avança depois do atendimento real da telefonia. */
+/** Atendimento já confirmado: telefonia, status em curso, ou Sim da BDR gravado em answered_at. */
 export function callScriptMayAdvance(input: {
   id?: number | null;
   status?: string | null;

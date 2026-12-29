@@ -142,9 +142,30 @@ async function markAnsweredAndOpenComplement(callId: number): Promise<void> {
   );
 }
 
+/** Grava atendimento enquanto a ligação ainda está aberta, para o roteiro e o desligamento seguirem como atendidos. */
+async function markLiveCallAnswered(call: CallCorrectionRow): Promise<void> {
+  const now = nowIso();
+  await run(`UPDATE api4com_calls SET metadata_json = @meta, updated_at = @now WHERE id = @id`, {
+    id: call.id,
+    meta: metadataWithAnswerConfirmation(call.metadata_json, "answered"),
+    now
+  });
+  await run(
+    `
+      UPDATE api4com_calls SET
+        status = CASE WHEN status IN ('initiating', 'ringing') THEN 'in_progress' ELSE status END,
+        answered_at = COALESCE(answered_at, started_at, @now),
+        updated_at = @now
+      WHERE id = @id AND ended_at IS NULL
+    `,
+    { id: call.id, now }
+  );
+}
+
 /**
  * A BDR confirma que a ligação foi atendida.
- * Vale para o desligamento ainda sem causa da operadora e para o sem contato automático já gravado.
+ * Vale durante a ligação em curso, no desligamento ainda sem causa da operadora
+ * e no sem contato automático já gravado.
  */
 export async function confirmCallWasAnswered(
   callId: number,
@@ -152,7 +173,10 @@ export async function confirmCallWasAnswered(
 ): Promise<{ call_id: number; owner_id: number }> {
   const call = await loadCallForCorrection(callId);
   if (!call || !actorMayCorrect(call, actor)) throw new Error("Chamada não encontrada.");
-  if (!call.ended_at) throw new Error("A ligação ainda não foi encerrada.");
+  if (!call.ended_at) {
+    if (!call.answered_at) await markLiveCallAnswered(call);
+    return { call_id: call.id, owner_id: call.user_id };
+  }
 
   const automatic = call.commercial_snapshot === AUTO_NO_CONTACT;
   const confirmation = answerConfirmationFromMetadata(call.metadata_json);
