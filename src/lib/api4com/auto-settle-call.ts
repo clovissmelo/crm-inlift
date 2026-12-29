@@ -48,6 +48,20 @@ export async function autoSettleApi4comCall(callId: number, userId: number): Pro
     return { registered: true, requires_complement: false };
   }
 
+  const { answerConfirmationFromMetadata, callAnswerStillUnconfirmed } = await import("@/lib/api4com/answer-signals");
+  const unconfirmedRow = await getCallById(callId);
+  if (
+    unconfirmedRow?.ended_at &&
+    callAnswerStillUnconfirmed({
+      answeredAt: unconfirmedRow.answered_at,
+      hangupCauseLabel: unconfirmedRow.hangup_cause_label,
+      hangupCauseCode: unconfirmedRow.hangup_cause_code,
+      confirmation: answerConfirmationFromMetadata(unconfirmedRow.metadata_json)
+    })
+  ) {
+    return { registered: false, requires_complement: false };
+  }
+
   const fresh = await get<{
     answered_at: string | null;
     technical_slug: string | null;

@@ -1,3 +1,4 @@
+import { callAnswerStillUnconfirmed } from "@/lib/api4com/answer-signals";
 import type { CallHangupSignals } from "@/lib/api4com/infer-approach-result";
 
 export type TechnicalResultTypeRow = {
@@ -39,6 +40,12 @@ export function matchTechnicalResultFromCatalog(
       ? !Number.isNaN(input.answered_at.getTime())
       : input.answered_at?.trim()
   );
+  const answeredAtText =
+    input.answered_at instanceof Date
+      ? Number.isNaN(input.answered_at.getTime())
+        ? null
+        : input.answered_at.toISOString()
+      : input.answered_at;
   const text = haystack(input);
   const code = norm(input.hangup_cause_code);
 
@@ -55,13 +62,23 @@ export function matchTechnicalResultFromCatalog(
       "ORIGINATOR_CANCEL",
       "LOSE_RACE",
       "CALL_REJECTED",
-      "REQUEST_TERMINATED",
-      "ENCERRADA_PELO_USUARIO",
-      "ENCERRADA_PELO_USUÁRIO"
+      "REQUEST_TERMINATED"
     ]) ||
     code === "16" ||
     code === "487" ||
     code === "21";
+
+  // Fechamento local do discador não é causa da operadora: sem answered_at, o atendimento continua indefinido.
+  if (
+    !answered &&
+    callAnswerStillUnconfirmed({
+      answeredAt: answeredAtText,
+      hangupCauseLabel: input.hangup_cause_label,
+      hangupCauseCode: input.hangup_cause_code
+    })
+  ) {
+    return null;
+  }
 
   if (!answered && normalClear) {
     return types.find((t) => t.slug === "no_answer") ?? types.find((t) => t.slug === "call_failed") ?? null;
@@ -79,6 +96,15 @@ export function matchTechnicalResultFromCatalog(
   }
 
   if (!answered && text) {
+    if (
+      callAnswerStillUnconfirmed({
+        answeredAt: answeredAtText,
+        hangupCauseLabel: input.hangup_cause_label,
+        hangupCauseCode: input.hangup_cause_code
+      })
+    ) {
+      return null;
+    }
     return types.find((t) => t.slug === "call_failed") ?? null;
   }
   return null;

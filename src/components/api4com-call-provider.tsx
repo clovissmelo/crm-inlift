@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Api4comWebphoneProvider, useApi4comWebphone } from "@/components/api4com-webphone-provider";
 import { CallSessionSidePanel, type CallSessionPanelMode } from "@/components/call-session-side-panel";
 import { type ActiveCallForScript } from "@/components/call-script-guide-panel";
-import { subscribeCrmCallEnded } from "@/lib/api4com/call-ui-events";
+import { subscribeCrmCallEnded, subscribeCrmCallResult } from "@/lib/api4com/call-ui-events";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
 import { tryAutoRegisterApi4comCall } from "@/lib/api4com/auto-register-call";
 import { normalizeCallScriptLog } from "@/lib/call-script-log";
@@ -83,6 +83,8 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   const onWarmScreenPage = isWarmScreenPath(pathname);
   const isAdmin = user.roles.includes("admin");
   const canDial = user.roles.includes("bdr") || isAdmin;
+  // Gestor corrige atendimento no histórico sem discar; o painel de resultado precisa abrir.
+  const canOpenCallResult = canDial || user.roles.includes("manager");
   const hasOwnExtension = Boolean(normalizeApi4comExtension(user.api4com_extension ?? ""));
   const telephonyConfigured = canDial && hasOwnExtension;
   const [products, setProducts] = useState<Product[]>([]);
@@ -170,12 +172,12 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
   }, [canDial, pathname]);
 
   useEffect(() => {
-    if (!canDial) return;
+    if (!canOpenCallResult) return;
     void fetch("/api/products")
       .then((r) => r.json())
       .then((d: { products?: Product[] }) => setProducts(d.products ?? []))
       .catch(() => null);
-  }, [canDial]);
+  }, [canOpenCallResult]);
 
   useEffect(() => {
     if (!canDial) return;
@@ -216,6 +218,16 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
     },
     [refreshPending]
   );
+
+  useEffect(() => {
+    if (!canOpenCallResult) return;
+    return subscribeCrmCallResult((callId) => {
+      holdResultCallIdRef.current = callId;
+      setResultCallId(callId);
+      setPanelCollapsed(false);
+      void refreshPending();
+    });
+  }, [canOpenCallResult, refreshPending]);
 
   useEffect(() => {
     if (!canDial) return;
@@ -321,9 +333,9 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
     if (!activeCall || activeCall.id > 0) return;
   }, [activeCall]);
   const showSidePanel =
-    canDial &&
     panelMode != null &&
-    (onWarmScreenPage || panelMode === "script" || panelMode === "result" || onProspeccaoPage);
+    ((canDial && (onWarmScreenPage || panelMode === "script" || panelMode === "result" || onProspeccaoPage)) ||
+      (canOpenCallResult && panelMode === "result"));
 
   function closeResultPanel() {
     if (resultCallId != null) autoOpenedRef.current.add(resultCallId);

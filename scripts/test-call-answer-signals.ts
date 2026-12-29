@@ -4,10 +4,13 @@
  */
 import assert from "node:assert/strict";
 import {
+  callAnswerStillUnconfirmed,
   hangupCauseMeansUnanswered,
+  isLocalDialerHangupLabel,
   listedCallWasAnswered,
   resolveHangupAnswer
 } from "../src/lib/api4com/answer-signals";
+import { matchTechnicalResultFromCatalog, type TechnicalResultTypeRow } from "../src/lib/classifications/technical-result-match";
 import { callScriptMayAdvance } from "../src/lib/api4com/call-registration";
 import { contactIdFromScriptLog, personFromScriptLog } from "../src/lib/call-script-log";
 
@@ -66,6 +69,93 @@ function testZeroConversationClearsAnswer() {
   assert.equal(resolved.clearAnswered, true);
 }
 
+function testLocalDialerHangupEightySecondsStaysUnconfirmed() {
+  const localLabel = "Encerrada pelo usuário no discador.";
+  assert.equal(isLocalDialerHangupLabel(localLabel), true);
+  assert.equal(hangupCauseMeansUnanswered(localLabel), false);
+
+  // 80s de relógio incluem o tempo chamando: sem duração de conversa, não prova atendimento.
+  const resolved = resolveHangupAnswer({
+    storedAnsweredAt: null,
+    payloadAnsweredAt: null,
+    conversationDuration: null,
+    callStatus: "ringing",
+    startedAt: "2026-12-29T14:11:20.566Z",
+    nowIso: "2026-12-29T14:12:40.566Z",
+    hangupCause: localLabel
+  });
+  assert.equal(resolved.answeredAt, null);
+  assert.equal(resolved.clearAnswered, false);
+  assert.equal(
+    callAnswerStillUnconfirmed({
+      answeredAt: null,
+      hangupCauseLabel: localLabel
+    }),
+    true
+  );
+  assert.equal(
+    listedCallWasAnswered({
+      endedAt: "2026-12-29T14:12:40.566Z",
+      duration: null,
+      hangupCause: localLabel
+    }),
+    false
+  );
+
+  const types: TechnicalResultTypeRow[] = [
+    { id: 1, slug: "answered", display_name: "Atendeu", provider_rules: [], sort_order: 1, status: "active", answered: true },
+    {
+      id: 2,
+      slug: "no_answer",
+      display_name: "Não atendeu",
+      provider_rules: [{ kind: "hangup", labels: ["NO_ANSWER"] }],
+      sort_order: 2,
+      status: "active",
+      answered: false
+    },
+    { id: 3, slug: "call_failed", display_name: "Falha", provider_rules: [], sort_order: 3, status: "active", answered: false }
+  ];
+  assert.equal(
+    matchTechnicalResultFromCatalog(types, {
+      hangup_cause_code: null,
+      hangup_cause_label: localLabel,
+      duration_seconds: 80,
+      answered_at: null
+    }),
+    null
+  );
+  assert.equal(
+    matchTechnicalResultFromCatalog(types, {
+      hangup_cause_code: null,
+      hangup_cause_label: "NO_ANSWER",
+      duration_seconds: 0,
+      answered_at: null
+    })?.slug,
+    "no_answer"
+  );
+
+  // Duração de conversa informada pela operadora prova atendimento, mesmo com desligamento normal.
+  const conversation = resolveHangupAnswer({
+    storedAnsweredAt: null,
+    payloadAnsweredAt: null,
+    conversationDuration: 80,
+    callStatus: "ringing",
+    startedAt: "2026-12-29T14:11:20.566Z",
+    nowIso: "2026-12-29T14:12:40.566Z",
+    hangupCause: "NORMAL_CLEARING"
+  });
+  assert.equal(conversation.answeredAt, "2026-12-29T14:11:20.566Z");
+  assert.equal(
+    matchTechnicalResultFromCatalog(types, {
+      hangup_cause_code: "16",
+      hangup_cause_label: "NORMAL_CLEARING",
+      duration_seconds: 80,
+      answered_at: conversation.answeredAt
+    })?.slug,
+    "answered"
+  );
+}
+
 function testListedCall() {
   assert.equal(
     listedCallWasAnswered({
@@ -120,6 +210,7 @@ testHangupUsesAnsweredAtEvenIfStillRinging();
 testConversationDurationProvesAnswer();
 testWallClockAloneDoesNotProveAnswer();
 testZeroConversationClearsAnswer();
+testLocalDialerHangupEightySecondsStaysUnconfirmed();
 testListedCall();
 testScriptAdvanceGate();
 testScriptContactReuse();

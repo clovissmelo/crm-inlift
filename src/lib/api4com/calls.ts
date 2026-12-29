@@ -534,6 +534,21 @@ export async function hangUpCallForUser(callId: number, userId: number): Promise
 
   const { persistCallTechnicalResult } = await import("@/lib/api4com/persist-technical-result");
   await persistCallTechnicalResult(callId);
+
+  // A operadora pode publicar answeredAt e a duração da conversa depois do desligamento local.
+  // Nova consulta não usa a duração de parede como prova de atendimento.
+  const afterLocal = await getCallDetailForUser(callId, userId);
+  if (afterLocal?.ended_at && !afterLocal.approach_id && !afterLocal.answered_at) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      try {
+        const recovered = await reconcileApi4comCallFromProvider(callId, userId, { force: true });
+        if (recovered) break;
+      } catch {
+        /* a próxima tentativa consulta de novo */
+      }
+    }
+  }
 }
 
 export async function getCallDetailForUser(
@@ -634,7 +649,19 @@ export async function reconcileApi4comCallFromProvider(
   opts?: { force?: boolean }
 ): Promise<boolean> {
   const row = await getCallDetailForUser(callId, userId);
-  if (!row || row.ended_at || !row.api4com_call_id) return false;
+  if (!row || !row.api4com_call_id) return false;
+  // Depois do fechamento local, ainda consulta a operadora enquanto o atendimento não foi confirmado.
+  // Ligação já registrada como sem contato automático não é reescrita aqui.
+  if (row.ended_at) {
+    const { answerConfirmationFromMetadata, callAnswerStillUnconfirmed } = await import("@/lib/api4com/answer-signals");
+    const awaitingProvider = callAnswerStillUnconfirmed({
+      answeredAt: row.answered_at,
+      hangupCauseLabel: row.hangup_cause_label,
+      hangupCauseCode: row.hangup_cause_code,
+      confirmation: answerConfirmationFromMetadata(row.metadata_json)
+    });
+    if (!awaitingProvider || row.approach_id) return false;
+  }
 
   const last = lastCallReconcileAt.get(callId) ?? 0;
   if (!opts?.force && Date.now() - last < 2000) return false;
@@ -799,8 +826,33 @@ export async function reopenOrphanedEndedCallsForUser(userId: number): Promise<n
   return updated.length;
 }
 
+async function recoverUnconfirmedLocalHangups(userId: number): Promise<void> {
+  const rows = await all<{ id: number }>(
+    `
+      SELECT id FROM api4com_calls
+      WHERE user_id = @userId
+        AND approach_id IS NULL
+        AND ended_at IS NOT NULL
+        AND answered_at IS NULL
+        AND ended_at >= @since
+        AND hangup_cause_label ILIKE 'Encerrada pelo usuário no discador%'
+      ORDER BY id DESC
+      LIMIT 5
+    `,
+    { userId, since: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString() }
+  );
+  for (const row of rows) {
+    try {
+      await reconcileApi4comCallFromProvider(row.id, userId, { force: true });
+    } catch {
+      /* a pendência continua para a BDR confirmar */
+    }
+  }
+}
+
 export async function listPendingCallsForUser(userId: number) {
   await reopenOrphanedEndedCallsForUser(userId);
+  await recoverUnconfirmedLocalHangups(userId);
 
   return all<
     Api4comCallRow & {
@@ -970,6 +1022,7 @@ export async function linkCallToApproach(
   const row = await getCallById(callId);
   if (!row || (!options?.allowAnyUser && row.user_id !== userId)) throw new Error("Chamada não encontrada");
   if (row.approach_id === approachId) return;
+
   const sessionRoot = row.dial_session_root_id ?? row.id;
   const ownerId = row.user_id;
   const now = nowIso();
