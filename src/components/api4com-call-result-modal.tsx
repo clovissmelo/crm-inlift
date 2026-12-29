@@ -41,6 +41,9 @@ import { ApproachMinimalScheduleField } from "@/components/approach-minimal-sche
 import { ApproachNextStepField } from "@/components/approach-next-step-field";
 import {
   defaultNextTypeForResult,
+  nextActionRequiresSchedule,
+  resolveAllowedNextActions,
+  resolveSubmittedNextType,
   shouldShowNextStepField,
   validateNextActionChoice,
   type ApproachNextActionKey
@@ -947,6 +950,8 @@ export function Api4comCallResultForm({
   const showNotesField = selectedResult?.collect_notes === true;
   const showRegistrationSteps = selectedResult?.require_final_registration !== false;
   const showNextStepField = Boolean(selectedResult && shouldShowNextStepField(selectedResult));
+  // Data de retorno mesmo se o resultado estiver em registro simplificado:
+  // senão o envio pede data e hora sem mostrar o campo.
   const showReturnSchedule =
     !showNextStepField && selectedResult?.require_schedule_return === true;
   const isMeetingScheduledResult =
@@ -959,8 +964,17 @@ export function Api4comCallResultForm({
   const spokeWithDecisionMaker = spokeWithDecisionMakerForChoice(contactLayerChoice);
 
   useEffect(() => {
-    if (!selectedResult || !isMeetingScheduledResult) return;
-    setNextType("schedule_meeting");
+    if (!selectedResult) return;
+    if (isMeetingScheduledResult || selectedResult.requires_meeting) {
+      setNextType("schedule_meeting");
+      return;
+    }
+    if (selectedResult.require_schedule_return) {
+      setNextType("schedule_return");
+      return;
+    }
+    const allowed = resolveAllowedNextActions(selectedResult);
+    setNextType((prev) => (allowed.includes(prev) ? prev : defaultNextTypeForResult(selectedResult)));
   }, [selectedResult, isMeetingScheduledResult, resultTypeId]);
 
   useEffect(() => {
@@ -1260,21 +1274,18 @@ export function Api4comCallResultForm({
       err.notes = true;
       mark("Informe as observações exigidas para este resultado.");
     }
+    const submittedNextType = selectedResult
+      ? resolveSubmittedNextType(selectedResult, nextType)
+      : nextType;
     if (selectedResult && showRegistrationSteps) {
-      const nextErr = validateNextActionChoice(selectedResult, nextType);
+      const nextErr = validateNextActionChoice(selectedResult, submittedNextType);
       if (nextErr) mark(nextErr);
-      const needsSchedule =
-        nextType === "schedule_return" ||
-        nextType === "schedule_meeting" ||
-        showReturnSchedule ||
-        showMeetingSchedule;
-      if (needsSchedule && (!nextDate.trim() || !nextTime.trim())) {
-        err.nextSchedule = true;
-        mark("Informe data e hora.");
-      }
-    } else if (isMeetingScheduledResult && (!nextDate.trim() || !nextTime.trim())) {
+    }
+    const needsSchedule =
+      nextActionRequiresSchedule(submittedNextType) || showReturnSchedule || showMeetingSchedule;
+    if (needsSchedule && (!nextDate.trim() || !nextTime.trim())) {
       err.nextSchedule = true;
-      mark("Informe data e hora da reunião.");
+      mark(isMeetingScheduledResult ? "Informe data e hora da reunião." : "Informe data e hora.");
     }
 
     setFieldErrors(err);
@@ -1369,10 +1380,15 @@ export function Api4comCallResultForm({
     if (isSimulation && registrationStatus === "final") {
       const commercialRow = resultTypes.find((r) => String(r.id) === resultTypeId);
       const contactRow = contactTypes.find((c) => String(c.id) === resolvedContactOutcomeId);
+      const commercialRules = commercialRow
+        ? resolveEffectiveBdrRules(commercialRow, attendanceRules)
+        : null;
       const effectiveNextType =
         isMeetingScheduledResult || nextType === "schedule_meeting"
           ? ("schedule_meeting" as const)
-          : nextType;
+          : commercialRules
+            ? resolveSubmittedNextType(commercialRules, nextType)
+            : nextType;
       let nextScheduledAtIso: string | null = null;
       if (
         (effectiveNextType === "schedule_return" || effectiveNextType === "schedule_meeting") &&
@@ -1410,12 +1426,14 @@ export function Api4comCallResultForm({
 
     const effectiveNextType: ApproachNextActionKey = isMeetingScheduledResult
       ? "schedule_meeting"
-      : nextType;
+      : selectedResult
+        ? resolveSubmittedNextType(selectedResult, nextType)
+        : nextType;
 
     let next_action: Record<string, unknown> = { type: "none" };
-    if (effectiveNextType === "schedule_return" || effectiveNextType === "schedule_meeting") {
+    if (nextActionRequiresSchedule(effectiveNextType)) {
       if (!nextDate || !nextTime) {
-        setError("Informe data e hora.");
+        setError(isMeetingScheduledResult ? "Informe data e hora da reunião." : "Informe data e hora.");
         setLoading(false);
         return;
       }
@@ -2125,7 +2143,7 @@ export function Api4comCallResultForm({
               invalidSchedule={fieldErrors.nextSchedule}
             />
           ) : null}
-          {showRegistrationSteps && showReturnSchedule && !showMeetingSchedule ? (
+          {showReturnSchedule && !showMeetingSchedule ? (
             <ApproachMinimalScheduleField
               mode="return"
               nextDate={nextDate}
@@ -2141,7 +2159,7 @@ export function Api4comCallResultForm({
               invalidSchedule={fieldErrors.nextSchedule}
             />
           ) : null}
-          {!showRegistrationSteps && !showMeetingSchedule ? (
+          {!showRegistrationSteps && !showMeetingSchedule && !showReturnSchedule ? (
             <p className="muted" style={{ fontSize: "0.8125rem" }}>
               Este resultado não exige complemento de registro — confirme para concluir a ligação.
             </p>

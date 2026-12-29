@@ -60,13 +60,29 @@ export function parseAllowedNextActions(raw: unknown): ApproachNextActionKey[] {
 
 export function resolveAllowedNextActions(row: ApproachResultNextRules): ApproachNextActionKey[] {
   const explicit = parseAllowedNextActions(row.allowed_next_actions);
-  if (explicit.length > 0) return explicit;
-  if (row.requires_meeting) return ["schedule_meeting"];
-  if (row.require_schedule_return) return ["schedule_return"];
-  if (row.suggest_follow_up) {
-    return ["none", "schedule_return", "schedule_meeting", "pause", "close"];
+  let allowed: ApproachNextActionKey[];
+  if (explicit.length > 0) allowed = explicit;
+  else if (row.requires_meeting) allowed = ["schedule_meeting"];
+  else if (row.require_schedule_return) allowed = ["schedule_return"];
+  else if (row.suggest_follow_up) {
+    allowed = ["none", "schedule_return", "schedule_meeting", "pause", "close"];
+  } else {
+    allowed = ["none"];
   }
-  return ["none"];
+
+  // A lista explícita não pode omitir o passo que o próprio resultado exige.
+  // Sem isso, "Pediu retorno" com allowed ["none"] define schedule_return e a
+  // validação responde "Próximo passo não permitido para este resultado comercial."
+  if (row.require_schedule_return && !allowed.includes("schedule_return")) {
+    allowed = APPROACH_NEXT_ACTION_KEYS.filter((k) => k === "schedule_return" || allowed.includes(k));
+  }
+  if (row.requires_meeting && !allowed.includes("schedule_meeting")) {
+    allowed = APPROACH_NEXT_ACTION_KEYS.filter((k) => k === "schedule_meeting" || allowed.includes(k));
+  }
+  if ((row.require_schedule_return || row.requires_meeting) && allowed.length > 1) {
+    allowed = allowed.filter((k) => k !== "none");
+  }
+  return allowed;
 }
 
 export function formatAllowedNextActionsSummary(row: ApproachResultNextRules): string {
@@ -104,6 +120,26 @@ export function defaultNextTypeForResult(row: ApproachResultNextRules): Approach
   if (row.require_schedule_return) return "schedule_return";
   if (allowed.includes("none")) return "none";
   return allowed[0] ?? "none";
+}
+
+/**
+ * Próximo passo efetivo no envio. Um passo antigo (retorno ou reunião) não pode
+ * bloquear um resultado que não agenda nada, e um resultado que exige data
+ * continua pedindo essa data.
+ */
+export function resolveSubmittedNextType(
+  row: ApproachResultNextRules,
+  nextType: ApproachNextActionKey
+): ApproachNextActionKey {
+  if (row.requires_meeting) return "schedule_meeting";
+  if (row.require_schedule_return) return "schedule_return";
+  const allowed = resolveAllowedNextActions(row);
+  if (allowed.includes(nextType)) return nextType;
+  return defaultNextTypeForResult(row);
+}
+
+export function nextActionRequiresSchedule(nextType: ApproachNextActionKey): boolean {
+  return nextType === "schedule_return" || nextType === "schedule_meeting";
 }
 
 /** Oculta o bloco na UI quando o próximo passo já está implícito (ex.: só Nenhum ou só encerrar). */
