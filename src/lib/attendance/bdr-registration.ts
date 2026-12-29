@@ -1,5 +1,6 @@
 import {
   parseAllowedNextActions,
+  resolveAllowedNextActions,
   RESULT_REGISTRATION_ACTION_KEYS,
   type ApproachNextActionKey
 } from "@/lib/approach-next-actions";
@@ -62,9 +63,24 @@ export type EffectiveBdrRules = ReturnType<typeof enforceRulesForAction> & {
   slug?: string;
 };
 
-function catalogAllowedNextActions(raw: unknown): ApproachNextActionKey[] {
-  const parsed = parseAllowedNextActions(raw).filter((k) => RESULT_REGISTRATION_ACTION_KEYS.includes(k));
-  return parsed.length > 0 ? parsed : ["none"];
+function catalogAllowedNextActions(
+  commercial: {
+    allowed_next_actions?: unknown;
+    require_schedule_return?: boolean;
+    requires_meeting?: boolean;
+    suggest_follow_up?: boolean;
+  }
+): ApproachNextActionKey[] {
+  const parsed = parseAllowedNextActions(commercial.allowed_next_actions).filter((k) =>
+    RESULT_REGISTRATION_ACTION_KEYS.includes(k)
+  );
+  const allowed = resolveAllowedNextActions({
+    allowed_next_actions: parsed,
+    require_schedule_return: commercial.require_schedule_return === true,
+    requires_meeting: commercial.requires_meeting === true,
+    suggest_follow_up: commercial.suggest_follow_up === true
+  }).filter((k) => RESULT_REGISTRATION_ACTION_KEYS.includes(k));
+  return allowed.length > 0 ? allowed : ["none"];
 }
 
 function catalogRegistrationRules(
@@ -76,9 +92,10 @@ function catalogRegistrationRules(
     mark_phone_verified?: boolean;
     requires_meeting?: boolean;
     allowed_next_actions?: unknown;
+    suggest_follow_up?: boolean;
   }
 ) {
-  const allowed_next_actions = catalogAllowedNextActions(commercial.allowed_next_actions);
+  const allowed_next_actions = catalogAllowedNextActions(commercial);
   return {
     collect_notes: commercial.collect_notes === true,
     require_schedule_return: commercial.require_schedule_return === true,
@@ -101,6 +118,7 @@ export function resolveEffectiveBdrRules(
     requires_meeting?: boolean;
     allowed_next_actions?: unknown;
     lead_qualification?: string | null;
+    suggest_follow_up?: boolean;
   },
   rules: AttendanceRuleForUi[]
 ): EffectiveBdrRules {
@@ -116,14 +134,18 @@ export function resolveEffectiveBdrRules(
     };
   }
   const enforced = enforceRulesForAction(rule.operational_action);
+  // Próximo passo segue a ação de atendimento: a API grava com enforceRulesForAction.
+  // O catálogo continua mandando em observação, decisor e registro final.
   return {
     ...enforced,
     collect_notes: catalog.collect_notes,
-    require_schedule_return: catalog.require_schedule_return,
+    require_schedule_return: enforced.require_schedule_return,
     require_final_registration: catalog.require_final_registration,
     ask_decision_maker: catalog.ask_decision_maker,
-    allowed_next_actions: catalog.allowed_next_actions,
-    requires_non_none_next: catalog.requires_non_none_next,
+    allowed_next_actions: enforced.allowed_next_actions.filter((k) =>
+      RESULT_REGISTRATION_ACTION_KEYS.includes(k)
+    ),
+    requires_non_none_next: enforced.requires_non_none_next,
     requires_meeting:
       catalog.requires_meeting ||
       enforced.requires_meeting ||
