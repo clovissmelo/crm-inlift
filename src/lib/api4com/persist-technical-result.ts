@@ -1,3 +1,5 @@
+import { answerConfirmationFromMetadata, callAnswerStillUnconfirmed } from "@/lib/api4com/answer-signals";
+import { normalizeCallScriptLog } from "@/lib/call-script-log";
 import { listActiveTechnicalResultTypes, resolveTechnicalResultForCall } from "@/lib/classifications/technical-result";
 import { get, nowIso, run } from "@/lib/db";
 
@@ -10,6 +12,7 @@ type CallSignals = {
   started_at: string | null;
   ended_at: string | null;
   approach_id: number | null;
+  script_flow_log: unknown;
 };
 
 /** Persiste resultado técnico normalizado + códigos originais do provedor. Não altera classificação BDR. */
@@ -17,7 +20,7 @@ export async function persistCallTechnicalResult(callId: number) {
   const row = await get<CallSignals & { metadata_json: string | null }>(
     `
       SELECT id, hangup_cause_code, hangup_cause_label, duration_seconds, answered_at, started_at, ended_at,
-        approach_id, metadata_json
+        approach_id, metadata_json, script_flow_log
       FROM api4com_calls WHERE id = @id
     `,
     { id: callId }
@@ -32,7 +35,24 @@ export async function persistCallTechnicalResult(callId: number) {
     isWarmScreen = false;
   }
 
-  const zeroDuration = row.ended_at != null && Number(row.duration_seconds) === 0;
+  const scriptProvesAnswer = normalizeCallScriptLog(row.script_flow_log).length > 0;
+  if (scriptProvesAnswer && !row.answered_at && row.ended_at) {
+    const answeredAtFromScript = row.started_at ?? row.ended_at;
+    await run(
+      `
+        UPDATE api4com_calls SET
+          answered_at = COALESCE(answered_at, @answeredAt),
+          updated_at = @now
+        WHERE id = @id
+      `,
+      { id: callId, answeredAt: answeredAtFromScript, now: nowIso() }
+    );
+    row.answered_at = answeredAtFromScript;
+  }
+
+  // Duração zero só desfaz atendimento quando o roteiro não registrou conversa.
+  // A duração de parede do desligamento local inclui o tempo chamando e não entra aqui.
+  const zeroDuration = row.ended_at != null && Number(row.duration_seconds) === 0 && !scriptProvesAnswer;
   if (zeroDuration && row.answered_at) {
     await run(
       `
@@ -46,17 +66,32 @@ export async function persistCallTechnicalResult(callId: number) {
   }
 
   const answeredAt = zeroDuration ? null : row.answered_at;
+  const confirmation = answerConfirmationFromMetadata(row.metadata_json);
+  const answerUnconfirmed =
+    Boolean(row.ended_at) &&
+    !answeredAt &&
+    callAnswerStillUnconfirmed({
+      answeredAt,
+      hangupCauseLabel: row.hangup_cause_label,
+      hangupCauseCode: row.hangup_cause_code,
+      confirmation
+    });
 
-  const resolved = await resolveTechnicalResultForCall({
-    hangup_cause_code: row.hangup_cause_code,
-    hangup_cause_label: row.hangup_cause_label,
-    duration_seconds: row.duration_seconds,
-    answered_at: answeredAt
-  });
+  const resolved = answerUnconfirmed
+    ? null
+    : confirmation === "unanswered" && !answeredAt
+      ? ((await listActiveTechnicalResultTypes()).find((t) => t.slug === "no_answer") ?? null)
+      : await resolveTechnicalResultForCall({
+          hangup_cause_code: row.hangup_cause_code,
+          hangup_cause_label: row.hangup_cause_label,
+          duration_seconds: row.duration_seconds,
+          answered_at: answeredAt
+        });
   // Ligação encerrada sem atendimento e sem causa da operadora: registra como falha, não fica “aguardando telefonia”.
+  // Desligamento local sem confirmação fica sem resultado técnico até a operadora ou a BDR confirmar.
   const matched =
     resolved ??
-    (row.ended_at && !answeredAt
+    (row.ended_at && !answeredAt && !answerUnconfirmed
       ? ((await listActiveTechnicalResultTypes()).find((t) => t.slug === "call_failed") ?? null)
       : null);
 
@@ -95,7 +130,13 @@ export async function persistCallTechnicalResult(callId: number) {
     );
   }
 
-  if (!isWarmScreen && row.ended_at && !row.approach_id && (zeroDuration || (matched && !matched.answered))) {
+  if (
+    !isWarmScreen &&
+    row.ended_at &&
+    !row.approach_id &&
+    !answerUnconfirmed &&
+    (zeroDuration || (matched && !matched.answered))
+  ) {
     const { tryServerAutoRegisterNoContact } = await import("@/lib/attendance/auto-register-no-contact");
     await tryServerAutoRegisterNoContact(callId);
   }

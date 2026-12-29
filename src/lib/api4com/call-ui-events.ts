@@ -21,3 +21,22 @@ export function emitCrmCallEnded(payload?: { callRecordId?: number | null }) {
     }
   }
 }
+
+const resultListeners = new Set<(callId: number) => void>();
+
+export function subscribeCrmCallResult(listener: (callId: number) => void): () => void {
+  resultListeners.add(listener);
+  return () => {
+    resultListeners.delete(listener);
+  };
+}
+
+export function emitCrmCallResult(callId: number) {
+  for (const listener of resultListeners) {
+    try {
+      listener(callId);
+    } catch {
+      /* ignore */
+    }
+  }
+}

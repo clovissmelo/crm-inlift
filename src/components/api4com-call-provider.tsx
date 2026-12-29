@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Api4comWebphoneProvider, useApi4comWebphone } from "@/components/api4com-webphone-provider";
 import { CallSessionSidePanel, type CallSessionPanelMode } from "@/components/call-session-side-panel";
 import { type ActiveCallForScript } from "@/components/call-script-guide-panel";
-import { subscribeCrmCallEnded } from "@/lib/api4com/call-ui-events";
+import { subscribeCrmCallEnded, subscribeCrmCallResult } from "@/lib/api4com/call-ui-events";
 import { normalizeApi4comExtension } from "@/lib/api4com/phone";
 import { tryAutoRegisterApi4comCall } from "@/lib/api4com/auto-register-call";
 import { normalizeCallScriptLog } from "@/lib/call-script-log";
@@ -216,6 +216,16 @@ export function Api4comCallProvider({ user, children }: { user: User; children: 
     },
     [refreshPending]
   );
+
+  useEffect(() => {
+    if (!canDial) return;
+    return subscribeCrmCallResult((callId) => {
+      holdResultCallIdRef.current = callId;
+      setResultCallId(callId);
+      setPanelCollapsed(false);
+      void refreshPending();
+    });
+  }, [canDial, refreshPending]);
 
   useEffect(() => {
     if (!canDial) return;

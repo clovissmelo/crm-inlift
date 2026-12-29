@@ -1,5 +1,6 @@
 import { jsonUnauthorized, requireApiUser } from "@/lib/auth";
 import { getClientTimeline, type OpportunityTimelineScope } from "@/lib/timeline";
+import { isManagerOrAdmin } from "@/lib/warm-screen/api-auth";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -13,6 +14,6 @@ export async function GET(request: Request, { params }: Params) {
   if (!user) return jsonUnauthorized();
   const { id } = await params;
   const scope = parseTimelineScope(new URL(request.url).searchParams.get("opportunity_scope"));
-  const items = await getClientTimeline(Number(id), scope);
+  const items = await getClientTimeline(Number(id), scope, { id: user.id, admin: isManagerOrAdmin(user) });
   return Response.json({ items });
 }

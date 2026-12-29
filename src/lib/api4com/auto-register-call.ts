@@ -1,4 +1,5 @@
 import { defaultNextTypeForResult, resolveAllowedNextActions } from "@/lib/approach-next-actions";
+import { answerConfirmationFromMetadata, callAnswerStillUnconfirmed } from "@/lib/api4com/answer-signals";
 import { callRequiresComplementRegistration } from "@/lib/api4com/call-registration";
 import {
   matchTechnicalResultFromCatalog,
@@ -26,6 +27,7 @@ type CallRow = {
   hangup_cause_label: string | null;
   duration_seconds: number | null;
   answered_at: string | null;
+  metadata_json?: string | null;
 };
 
 /** Registro automático quando o resultado técnico indica sem conversa e o comercial não exige complemento. */
@@ -35,6 +37,16 @@ export async function tryAutoRegisterApi4comCall(callId: number): Promise<boolea
   const callJson = (await callRes.json()) as { call?: CallRow };
   const call = callJson.call;
   if (!call?.client_id) return false;
+  if (
+    callAnswerStillUnconfirmed({
+      answeredAt: call.answered_at,
+      hangupCauseLabel: call.hangup_cause_label,
+      hangupCauseCode: call.hangup_cause_code,
+      confirmation: answerConfirmationFromMetadata(call.metadata_json)
+    })
+  ) {
+    return false;
+  }
 
   const classRes = await fetch("/api/approach-classifications");
   if (!classRes.ok) return false;

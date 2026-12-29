@@ -21,6 +21,9 @@ export type TimelineItem = {
   occurred_at: string;
   user_name: string | null;
   meet_link?: string | null;
+  call_row_id?: number | null;
+  call_owner_id?: number | null;
+  can_correct_answered?: boolean;
 };
 
 export type OpportunityTimelineScope = "active" | "inactive" | "all";
@@ -109,7 +112,8 @@ function filterTimelineByOpportunityScope(
 
 export async function getClientTimeline(
   clientId: number,
-  scope: OpportunityTimelineScope = "active"
+  scope: OpportunityTimelineScope = "active",
+  viewer?: { id: number; admin: boolean }
 ): Promise<TimelineItem[]> {
   await registerPendingUnansweredCalls(clientId);
 
@@ -130,6 +134,7 @@ export async function getClientTimeline(
     technical_provider_label: string | null;
     answered_at: string | null;
     user_name: string | null;
+    user_id: number;
     approach_id: number | null;
     result_name: string | null;
     approach_notes: string | null;
@@ -148,7 +153,7 @@ export async function getClientTimeline(
       SELECT c.id, c.status, c.created_at, c.ended_at, c.started_at, c.answered_at, c.duration_seconds, c.phone_dialed,
         c.hangup_cause_code, c.hangup_cause_label, c.technical_provider_code, c.technical_provider_label, c.error_message,
         c.script_flow_log,
-        u.name AS user_name, c.approach_id,
+        u.name AS user_name, c.user_id, c.approach_id,
         c.product_id,
         p.name AS product_name,
         COALESCE(a.commercial_result_name_snapshot, rt.name) AS result_name,
@@ -228,7 +233,14 @@ export async function getClientTimeline(
       detail: detailParts.join(" · ") || null,
       script_detail: scriptDetail,
       occurred_at: when,
-      user_name: call.user_name ?? call.bdr_name
+      user_name: call.user_name ?? call.bdr_name,
+      call_row_id: call.id,
+      call_owner_id: call.user_id,
+      can_correct_answered: Boolean(
+        viewer &&
+          (viewer.admin || viewer.id === call.user_id) &&
+          call.commercial_name === "Sem contato (automático)"
+      )
     });
   }
 

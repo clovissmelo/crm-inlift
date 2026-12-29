@@ -1,3 +1,4 @@
+import { answerConfirmationFromMetadata, callAnswerStillUnconfirmed } from "@/lib/api4com/answer-signals";
 import { callRequiresComplementRegistration } from "@/lib/api4com/call-registration";
 import { formatCallScriptLogForNotes, normalizeCallScriptLog } from "@/lib/call-script-log";
 import { getContactOutcomeTypeBySlug } from "@/lib/classifications/contact-commercial";
@@ -23,10 +24,14 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
     api4com_call_id: string | null;
     result_pending: boolean;
     script_flow_log: unknown;
+    hangup_cause_label: string | null;
+    hangup_cause_code: string | null;
+    metadata_json: string | null;
   }>(
     `
       SELECT id, user_id, client_id, contact_id, product_id, technical_result_type_id,
-        approach_id, ended_at, started_at, duration_seconds, answered_at, api4com_call_id, result_pending, script_flow_log
+        approach_id, ended_at, started_at, duration_seconds, answered_at, api4com_call_id, result_pending, script_flow_log,
+        hangup_cause_label, hangup_cause_code, metadata_json
       FROM api4com_calls WHERE id = @id
     `,
     { id: callId }
@@ -34,6 +39,16 @@ export async function tryServerAutoRegisterNoContact(callId: number): Promise<bo
   if (!call?.client_id || call.approach_id) return false;
   // Ligação ainda em curso: o roteiro pode terminar antes do desligamento.
   if (!call.ended_at) return false;
+  if (
+    callAnswerStillUnconfirmed({
+      answeredAt: call.answered_at,
+      hangupCauseLabel: call.hangup_cause_label,
+      hangupCauseCode: call.hangup_cause_code,
+      confirmation: answerConfirmationFromMetadata(call.metadata_json)
+    })
+  ) {
+    return false;
+  }
 
   const dup = await get<{ id: number }>(
     "SELECT id FROM approaches WHERE api4com_call_row_id = @callId LIMIT 1",

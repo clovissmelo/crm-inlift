@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { compactTechnicalFailureLabel, isTechnicalFailureLog } from "@/lib/technical-failure-display";
 import { formatSpDateTime } from "@/lib/datetime";
+import { emitCrmCallResult } from "@/lib/api4com/call-ui-events";
 
 const TIMELINE_PAGE = 5;
 
@@ -18,6 +19,8 @@ type Item = {
   occurred_at: string;
   user_name: string | null;
   meet_link?: string | null;
+  call_row_id?: number | null;
+  can_correct_answered?: boolean;
 };
 
 export function ClientTimeline({ clientId }: { clientId: number }) {
@@ -26,6 +29,9 @@ export function ClientTimeline({ clientId }: { clientId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(TIMELINE_PAGE);
   const [opportunityScope, setOpportunityScope] = useState<OpportunityTimelineScope>("active");
+  const [correctingId, setCorrectingId] = useState<number | null>(null);
+  const [correctError, setCorrectError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,7 +60,30 @@ export function ClientTimeline({ clientId }: { clientId: number }) {
       cancelled = true;
       window.clearInterval(t);
     };
-  }, [clientId, opportunityScope]);
+  }, [clientId, opportunityScope, reloadToken]);
+
+  async function correctAnsweredCall(callId: number) {
+    setCorrectingId(callId);
+    setCorrectError(null);
+    try {
+      const res = await fetch(`/api/api4com/calls/${callId}/confirm-answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answered: true })
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setCorrectError(data.error ?? "Não foi possível reabrir o complemento.");
+        return;
+      }
+      emitCrmCallResult(callId);
+      setReloadToken((n) => n + 1);
+    } catch {
+      setCorrectError("Não foi possível reabrir o complemento.");
+    } finally {
+      setCorrectingId(null);
+    }
+  }
 
   if (loading) return <p className="muted">Carregando histórico…</p>;
   if (error) return <div className="alert alert-error">{error}</div>;
@@ -100,6 +129,7 @@ export function ClientTimeline({ clientId }: { clientId: number }) {
           <option value="all">Todas</option>
         </select>
       </div>
+      {correctError ? <div className="alert alert-error">{correctError}</div> : null}
       <ul className="client-timeline-list">
         {visible.map((item) => (
           <li key={item.id} className="client-timeline-item">
@@ -114,6 +144,18 @@ export function ClientTimeline({ clientId }: { clientId: number }) {
             {renderDetail(item)}
             {item.script_detail ? (
               <div className="muted client-timeline-script">{item.script_detail}</div>
+            ) : null}
+            {item.can_correct_answered && item.call_row_id ? (
+              <div style={{ marginTop: "0.4rem" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={correctingId === item.call_row_id}
+                  onClick={() => void correctAnsweredCall(item.call_row_id!)}
+                >
+                  {correctingId === item.call_row_id ? "Reabrindo…" : "A ligação foi atendida — registrar resultado"}
+                </button>
+              </div>
             ) : null}
             {item.meet_link ? (
               <div style={{ marginTop: "0.25rem" }}>

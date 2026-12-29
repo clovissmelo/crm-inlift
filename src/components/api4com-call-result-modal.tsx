@@ -69,6 +69,7 @@ import {
   callRequiresComplementRegistration,
   callTelephonyResultLabel
 } from "@/lib/api4com/call-registration";
+import { answerConfirmationFromMetadata, callAnswerStillUnconfirmed } from "@/lib/api4com/answer-signals";
 import {
   buildSimulatedRegisteredCallTimelineItem,
   type SimulatedClientTimelineItem
@@ -98,6 +99,7 @@ type CallDetail = {
   record_url: string | null;
   script_flow_log?: unknown;
   approach_id?: number | null;
+  metadata_json?: string | null;
 };
 
 type ResultType = {
@@ -676,6 +678,17 @@ export function Api4comCallResultForm({
     });
   }, [call, technicalSlug]);
 
+  const answerUnconfirmed = Boolean(
+    call &&
+      !callWasAnswered &&
+      callAnswerStillUnconfirmed({
+        answeredAt: call.answered_at,
+        hangupCauseLabel: call.hangup_cause_label,
+        hangupCauseCode: call.hangup_cause_code,
+        confirmation: answerConfirmationFromMetadata(call.metadata_json)
+      })
+  );
+
   const isUnlinkedManualCall = Boolean(callWasAnswered && call && !call.client_id && !isSimulation);
 
   useEffect(() => {
@@ -788,7 +801,7 @@ export function Api4comCallResultForm({
   useEffect(() => {
     if (isSimulation) return;
     if (!active || !callId || contextLoading || !call || step !== "result") return;
-    if (callWasAnswered) return;
+    if (callWasAnswered || answerUnconfirmed) return;
     if (autoSettleRef.current === callId) return;
     autoSettleRef.current = callId;
 
@@ -804,7 +817,7 @@ export function Api4comCallResultForm({
         /* mantém o complemento aberto para o BDR registrar */
       }
     })();
-  }, [active, callId, contextLoading, call, callWasAnswered, step, isSimulation, loadContext]);
+  }, [active, callId, contextLoading, call, callWasAnswered, answerUnconfirmed, step, isSimulation, loadContext]);
 
   const bdrResultTypes = useMemo(() => {
     const discard = resultTypes.find((r) => isDiscardRegistrationSlug(r.slug));
@@ -1695,6 +1708,38 @@ export function Api4comCallResultForm({
     await saveRegistration("final");
   }
 
+  async function confirmAnswer(answered: boolean) {
+    if (!callId || isSimulation) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/api4com/calls/${callId}/confirm-answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answered })
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; registered?: boolean };
+      if (!res.ok) {
+        setError(data.error ?? "Não foi possível confirmar o atendimento.");
+        return;
+      }
+      if (answered) {
+        await loadContext();
+        return;
+      }
+      if (!data.registered) {
+        setError("A ligação ainda não pôde ser registrada. Tente de novo.");
+        return;
+      }
+      onCompleted();
+      onClose();
+    } catch {
+      setError("Não foi possível confirmar o atendimento.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function finalizeUnansweredCall() {
     if (isSimulation) {
       onCompleted();
@@ -1815,7 +1860,34 @@ export function Api4comCallResultForm({
         </div>
       ) : null}
 
-      {step === "result" && !contextLoading && !callWasAnswered ? (
+      {step === "result" && !contextLoading && answerUnconfirmed ? (
+        <div>
+          <p className="call-reg-unanswered-lead">
+            A telefonia encerrou no discador <strong>sem confirmar se houve atendimento</strong>. A duração inclui o
+            tempo chamando e, sozinha, não prova conversa.
+          </p>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 16 }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={loading}
+              onClick={() => void confirmAnswer(false)}
+            >
+              {loading ? "Registrando…" : "Não foi atendida"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={loading}
+              onClick={() => void confirmAnswer(true)}
+            >
+              {loading ? "Abrindo…" : "Foi atendida — registrar resultado"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {step === "result" && !contextLoading && !callWasAnswered && !answerUnconfirmed ? (
         <div>
           <p className="call-reg-unanswered-lead">
             {(technicalSlug ?? call?.technical_slug) === "no_answer" ? (
