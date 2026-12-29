@@ -83,7 +83,8 @@ export function CadastroModal({
   children,
   wide,
   extraWide,
-  panelClassName
+  panelClassName,
+  rootClassName
 }: {
   open: boolean;
   title: string;
@@ -94,6 +95,8 @@ export function CadastroModal({
   extraWide?: boolean;
   /** Classes extras no painel (ex.: dial-picker-panel). */
   panelClassName?: string;
+  /** Classes extras no overlay (ex.: empilhar acima de outro modal). */
+  rootClassName?: string;
 }) {
   if (!open) return null;
 
@@ -105,7 +108,7 @@ export function CadastroModal({
   const extraPanel = panelClassName ? ` ${panelClassName}` : "";
 
   return (
-    <div className="cadastro-modal-root" role="presentation" onClick={onClose}>
+    <div className={`cadastro-modal-root${rootClassName ? ` ${rootClassName}` : ""}`} role="presentation" onClick={onClose}>
       <div
         className={`cadastro-modal-panel${panelClass}${extraPanel}`}
         role="dialog"

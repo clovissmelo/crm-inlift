@@ -97,6 +97,7 @@ type CallDetail = {
   contact_name: string | null;
   record_url: string | null;
   script_flow_log?: unknown;
+  approach_id?: number | null;
 };
 
 type ResultType = {
@@ -212,6 +213,8 @@ type ResultFormProps = {
   onModalTitleChange?: (title: string) => void;
   /** Mesmo complemento da ligação, com cliente fictício — não persiste abordagem. */
   simulation?: CallRegistrationSimulation;
+  /** Abordagem já gravada: o complemento atualiza o registro em vez de criar outro. */
+  approachId?: number | null;
 };
 
 export function Api4comCallResultForm({
@@ -222,8 +225,10 @@ export function Api4comCallResultForm({
   onCompleted,
   products,
   onModalTitleChange,
-  simulation
+  simulation,
+  approachId = null
 }: ResultFormProps) {
+  const [editingApproachId, setEditingApproachId] = useState<number | null>(approachId);
   const isSimulation = Boolean(simulation);
   const [ctx, setCtx] = useState<DialContext | null>(null);
   const [step, setStep] = useState<"next_dial" | "result">("result");
@@ -576,10 +581,47 @@ export function Api4comCallResultForm({
       }
 
       applyCallContext(ctxData, activeResults, techTypes, contacts, commercialRaw);
+      const existingApproachId = approachId ?? ctxData.call.approach_id ?? null;
+      setEditingApproachId(existingApproachId);
+      if (existingApproachId) {
+        const approachRes = await fetch(`/api/approaches/${existingApproachId}`);
+        if (approachRes.ok) {
+          const approachJson = (await approachRes.json()) as {
+            approach?: {
+              result_type_id: number | null;
+              contact_outcome_type_id: number | null;
+              contact_id: number | null;
+              product_id: number | null;
+              contacted_person_name: string | null;
+              contacted_person_job_title: string | null;
+              spoke_with_decision_maker: boolean | null;
+              notes: string | null;
+            };
+          };
+          const saved = approachJson.approach;
+          if (saved) {
+            if (saved.result_type_id) setResultTypeId(String(saved.result_type_id));
+            if (saved.contact_outcome_type_id) {
+              setContactOutcomeId(String(saved.contact_outcome_type_id));
+              const savedContact = contacts.find((item) => item.id === saved.contact_outcome_type_id);
+              const layer = layerChoiceFromContactSlug(savedContact?.slug);
+              if (layer) setContactLayerChoice(layer);
+            }
+            if (saved.product_id) setProductId(String(saved.product_id));
+            if (saved.contact_id) setSelectedRegisteredContactId(saved.contact_id);
+            if (saved.contacted_person_name) setContactedPersonName(saved.contacted_person_name);
+            if (saved.contacted_person_job_title) setContactedPersonJobTitle(saved.contacted_person_job_title);
+            if (saved.notes) setNotes(saved.notes);
+            setContactLocked(false);
+            setResultLockedByIntegration(false);
+            setContactLayerLocked(false);
+          }
+        }
+      }
     } finally {
       setContextLoading(false);
     }
-  }, [callId, simulation, products]);
+  }, [callId, simulation, products, approachId]);
 
   useEffect(() => {
     if (!active || (!callId && !simulation)) return;
@@ -613,8 +655,9 @@ export function Api4comCallResultForm({
     setPendingOpportunities([]);
     setLinkClientProducts([]);
     setNewOppModalOpen(false);
+    setEditingApproachId(approachId);
     void loadContext();
-  }, [active, callId, simulation, loadContext]);
+  }, [active, callId, simulation, loadContext, approachId]);
 
   useEffect(() => {
     autoSettleRef.current = null;
@@ -1512,8 +1555,8 @@ export function Api4comCallResultForm({
       next_action.contact_id = approachContactId;
     }
 
-    const res = await fetch("/api/approaches", {
-      method: "POST",
+    const res = await fetch(editingApproachId ? `/api/approaches/${editingApproachId}` : "/api/approaches", {
+      method: editingApproachId ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_id: call.client_id,
@@ -1541,11 +1584,12 @@ export function Api4comCallResultForm({
       return;
     }
 
-    if (data.id) {
+    const savedApproachId = data.id ?? editingApproachId;
+    if (savedApproachId && !editingApproachId) {
       await fetch(`/api/api4com/calls/${call.id}/complete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approach_id: data.id })
+        body: JSON.stringify({ approach_id: savedApproachId })
       });
     }
 
@@ -2250,23 +2294,26 @@ export function Api4comCallResultModal({
   open,
   onClose,
   onCompleted,
-  products
+  products,
+  approachId = null
 }: {
   callId: number | null;
   open: boolean;
   onClose: () => void;
   onCompleted: () => void;
   products: Product[];
+  approachId?: number | null;
 }) {
   const [modalTitle, setModalTitle] = useState("COMPLEMENTO DE REGISTRO");
 
   return (
-    <CadastroModal open={open} title={modalTitle} onClose={onClose}>
+    <CadastroModal open={open} title={modalTitle} onClose={onClose} rootClassName="dash-complement-modal-root">
       <Api4comCallResultForm
         callId={callId}
         active={open}
         layout="modal"
         products={products}
+        approachId={approachId}
         onClose={onClose}
         onCompleted={onCompleted}
         onModalTitleChange={setModalTitle}

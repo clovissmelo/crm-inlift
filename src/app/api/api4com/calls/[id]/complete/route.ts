@@ -1,5 +1,6 @@
 import { linkCallToApproach } from "@/lib/api4com/calls";
 import { jsonUnauthorized, requireApiUser } from "@/lib/auth";
+import { isManagerOrAdmin } from "@/lib/warm-screen/api-auth";
 import { z } from "zod";
 
 type Params = { params: Promise<{ id: string }> };
@@ -18,7 +19,7 @@ export async function POST(request: Request, { params }: Params) {
   }
   try {
     const callId = Number(id);
-    await linkCallToApproach(callId, user.id, parsed.data.approach_id);
+    await linkCallToApproach(callId, user.id, parsed.data.approach_id, { allowAnyUser: isManagerOrAdmin(user) });
     const { syncWarmScreenItemAfterApproachLinked } = await import("@/lib/warm-screen/call-outcome");
     const { resumeWarmScreenAfterAssistedRegistration } = await import("@/lib/warm-screen/assisted-call");
     await syncWarmScreenItemAfterApproachLinked(callId);

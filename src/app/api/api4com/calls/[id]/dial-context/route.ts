@@ -5,6 +5,7 @@ import {
   resolveDialSessionRootId
 } from "@/lib/api4com/dial-queue";
 import { jsonUnauthorized, requireApiUser } from "@/lib/auth";
+import { isManagerOrAdmin } from "@/lib/warm-screen/api-auth";
 import { all } from "@/lib/db";
 import { buildClientDialStrategySummary } from "@/lib/call-strategy/eligible-phones";
 import { normalizeApi4comCalledNumber } from "@/lib/api4com/phone";
@@ -16,7 +17,7 @@ export async function GET(_request: Request, { params }: Params) {
   if (!user) return jsonUnauthorized();
   const { id } = await params;
   const callId = Number(id);
-  const call = await getCallDetailForUser(callId, user.id);
+  const call = await getCallDetailForUser(callId, user.id, { allowAnyUser: isManagerOrAdmin(user) });
   if (!call) return Response.json({ error: "Não encontrado" }, { status: 404 });
 
   const clientId = call.client_id;

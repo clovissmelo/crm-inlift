@@ -560,22 +560,34 @@
 
 .cadastro-modal-root:has(.dash-metric-list-panel) {
   z-index: 600;
+  padding: 0.75rem;
 }
 
-@media (min-width: 901px) {
-  .cadastro-modal-root:has(.dash-metric-list-panel) {
-    padding-left: calc(var(--app-sidebar-width, 260px) + 1rem);
-  }
+.cadastro-modal-root.dash-complement-modal-root {
+  z-index: 720;
 }
 
 .cadastro-modal-panel.dash-metric-list-panel {
-  width: min(1180px, 100%);
-  max-height: min(92vh, 920px);
+  width: min(1680px, calc(100vw - 1.5rem));
+  max-height: min(94vh, 980px);
+}
+
+.cadastro-modal-panel.dash-metric-list-panel .cadastro-modal-body {
+  overflow: auto;
+}
+
+.dash-metric-list-filters {
+  margin-bottom: 0.85rem;
+}
+
+.dash-metric-list-filters .filter-chip-menu {
+  z-index: 80;
+  max-width: min(22rem, 90vw);
 }
 
 .dash-metric-list-table th,
 .dash-metric-list-table td {
-  padding: 0.55rem 0.6rem;
+  padding: 0.5rem 0.55rem;
 }
 
 .dash-metric-list-empty,
@@ -584,8 +596,12 @@
 }
 
 .dash-metric-list-table-wrap {
-  max-height: min(68vh, 640px);
+  max-height: min(62vh, 640px);
   overflow: auto;
+}
+
+.dash-metric-list-table {
+  width: 100%;
 }
 
 .dash-metric-list-table th,
@@ -593,10 +609,45 @@
   white-space: nowrap;
 }
 
-.dash-metric-list-table td:last-child,
-.dash-metric-list-table th:last-child {
+.dash-metric-list-table td:nth-child(2),
+.dash-metric-list-table th:nth-child(2) {
   white-space: normal;
-  min-width: 12rem;
+  min-width: 9rem;
+}
+
+.dash-metric-list-table td:nth-last-child(2),
+.dash-metric-list-table th:nth-last-child(2) {
+  white-space: normal;
+  min-width: 11rem;
+}
+
+.dash-metric-list-edit {
+  width: 2.25rem;
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+  text-align: center;
+}
+
+.dash-metric-list-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border: 1px solid #2d3643;
+  border-radius: 0.45rem;
+  background: #1a1f26;
+  color: #e5e7eb;
+  cursor: pointer;
+}
+
+.dash-metric-list-edit-btn:hover {
+  border-color: #3d4a5c;
+  color: #fff;
+}
+
+.dash-metric-list-card-edit {
+  margin-top: 0.7rem;
 }
 
 .dash-metric-list-table a {

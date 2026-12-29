@@ -9,6 +9,10 @@ import {
 } from "@/lib/datetime";
 import { getOpportunityDashboardMetrics } from "@/lib/opportunity-pipeline";
 import { ensureRecentEndedCallsCounted } from "@/lib/call-strategy/record-attempt";
+import {
+  countDashboardPendingCalls,
+  countDashboardUniqueClientsIncludingPending
+} from "@/lib/dashboard-pending-calls";
 import type {
   DashboardProductBreakdownRow,
   DashboardStatsFilters,
@@ -623,7 +627,9 @@ export async function loadDashboardStats(input: DashboardStatsFilters = {}): Pro
     else qualMap.cold += Number(row.count);
   }
 
-  const approachesTotal = byChannel.reduce((sum, r) => sum + Number(r.count), 0);
+  const pendingApproachCalls = await countDashboardPendingCalls(input);
+  const approachesTotal = byChannel.reduce((sum, r) => sum + Number(r.count), 0) + pendingApproachCalls;
+  const uniqueClientsIncludingPending = await countDashboardUniqueClientsIncludingPending(approachFilter, input);
 
   const focus_items = [
     ...focusReturns.map((f) => ({
@@ -675,10 +681,17 @@ export async function loadDashboardStats(input: DashboardStatsFilters = {}): Pro
       bdr_name: row.bdr_name ?? "Sem BDR",
       count: Number(row.count)
     })),
-    unique_clients_attempted: Number(uniqueClientsTried?.count ?? 0),
+    unique_clients_attempted: uniqueClientsIncludingPending,
     decision_maker_contacts: Number(decisionMakerRow?.count ?? 0),
     clients_available_for_contact: Number(prospeccaoAvailableRow?.count ?? 0),
-    approaches_by_channel: byChannel.map((r) => ({ channel: r.channel, count: Number(r.count) })),
+    approaches_by_channel: (() => {
+      const rows = byChannel.map((r) => ({ channel: r.channel, count: Number(r.count) }));
+      if (pendingApproachCalls <= 0) return rows;
+      const callRow = rows.find((r) => r.channel === "call");
+      if (callRow) callRow.count += pendingApproachCalls;
+      else rows.push({ channel: "call", count: pendingApproachCalls });
+      return rows;
+    })(),
     call_results: byResult.map((r) => ({ result: r.result_name, count: Number(r.count) })),
     pending_returns: Number(pendingReturns?.count ?? 0),
     approaches_by_bdr: approachesByBdr.map((r) => ({ bdr_name: r.user_name, count: Number(r.count) })),
