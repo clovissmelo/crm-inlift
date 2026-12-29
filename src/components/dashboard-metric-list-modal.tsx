@@ -64,6 +64,7 @@ export function DashboardMetricListModal({
   payload,
   fallbackTitle,
   products,
+  initialCommercialResult = "",
   onClose,
   onComplementSaved
 }: {
@@ -73,6 +74,7 @@ export function DashboardMetricListModal({
   payload: DashboardMetricListPayload | null;
   fallbackTitle: string;
   products: Product[];
+  initialCommercialResult?: string;
   onClose: () => void;
   onComplementSaved: () => void;
 }) {
@@ -92,12 +94,13 @@ export function DashboardMetricListModal({
   }, [open, onClose, complement]);
 
   useEffect(() => {
-    if (!open) setFilters(EMPTY_FILTERS);
-  }, [open]);
-
-  useEffect(() => {
-    setFilters(EMPTY_FILTERS);
-  }, [payload?.metric]);
+    if (!open) {
+      setFilters(EMPTY_FILTERS);
+      return;
+    }
+    const commercialResult = initialCommercialResult.trim();
+    setFilters(commercialResult ? { ...EMPTY_FILTERS, commercial_result: commercialResult } : EMPTY_FILTERS);
+  }, [open, payload?.metric, initialCommercialResult]);
 
   const title = payload ? `${payload.title} · ${payload.count}` : fallbackTitle;
   const items = payload?.items ?? [];
